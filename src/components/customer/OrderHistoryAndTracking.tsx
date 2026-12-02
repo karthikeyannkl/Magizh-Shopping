@@ -210,7 +210,7 @@ export const OrderHistoryAndTracking: React.FC<OrderHistoryAndTrackingProps> = (
                       </span>
                       {order.coinsRedeemed > 0 && (
                         <span className="text-[10px] text-b5-700 font-bold">
-                          -₹{order.coinsRedeemed} B5 Coins
+                          -₹{order.coinsRedeemed} MG Coins
                         </span>
                       )}
                     </div>
@@ -232,7 +232,7 @@ export const OrderHistoryAndTracking: React.FC<OrderHistoryAndTrackingProps> = (
                         <div>
                           <span className="font-black text-sm block text-rose-950">Order Cancelled by Magizh Store</span>
                           <p className="text-[11px] text-rose-800 mt-0.5">
-                            This order was cancelled by Administrator. Any redeemed B5 coins have been reversed back into your wallet balance.
+                            This order was cancelled by Administrator. Any redeemed MG coins have been reversed back into your wallet balance.
                           </p>
                         </div>
                       </div>
@@ -341,7 +341,7 @@ export const OrderHistoryAndTracking: React.FC<OrderHistoryAndTrackingProps> = (
                           </div>
                           {order.coinsRedeemed > 0 && (
                             <div className="flex justify-between text-b5-700 font-bold">
-                              <span>B5 Coins Discount:</span>
+                              <span>MG Coins Discount:</span>
                               <span>-₹{order.coinsRedeemed}</span>
                             </div>
                           )}
@@ -359,7 +359,7 @@ export const OrderHistoryAndTracking: React.FC<OrderHistoryAndTrackingProps> = (
                         <Coins className="w-5 h-5 text-b5-600 shrink-0" />
                         <div>
                           <span className="font-bold text-b5-900">
-                            Reward: {order.rewardCoinsEarned} B5 Coins
+                            Reward: {order.rewardCoinsEarned} MG Coins
                           </span>
                           <p className="text-[10px] text-darkbrown-700">
                             {order.rewardCoinsCredited

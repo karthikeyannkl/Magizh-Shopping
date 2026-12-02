@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { ShoppingBag, Coins, User as UserIcon, Store, LogOut, ChevronDown, Sparkles, MapPin, FileText } from 'lucide-react';
+import { ShoppingBag, Coins, User as UserIcon, Store, LogOut, ChevronDown, Sparkles, MapPin, FileText, Crown } from 'lucide-react';
 import { StorageService, subscribe } from '../../services/storage';
 import { User } from '../../types';
 
@@ -57,14 +57,14 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
       <div className="bg-gradient-to-r from-magizh-900 via-magizh-800 to-darkbrown-900 text-white text-xs px-2.5 sm:px-3 py-1 sm:py-1.5 flex items-center justify-between overflow-hidden">
         <div className="flex items-center space-x-1.5 sm:space-x-2 min-w-0 flex-1 mr-2">
           <span className="bg-b5-600 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-bold uppercase tracking-wider shrink-0">
-            B5 Rewards
+            MG Rewards
           </span>
           <span className="truncate text-[10px] sm:text-xs text-cream-100">
-            Earn up to 5% B5 Coins on all Traditional Millets &amp; Cold-Pressed Oils!
+            Earn MG Coins on all Traditional Millets, Cold-Pressed Oils &amp; MG Membership!
           </span>
         </div>
         <div className="flex items-center space-x-2 text-[10px] sm:text-[11px] shrink-0 font-medium">
-          <span className="text-cream-200">1 Coin = ₹1</span>
+          <span className="text-cream-200">1 MG Coin = ₹1</span>
         </div>
       </div>
 
@@ -88,20 +88,63 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
               </span>
             </div>
             <p className="hidden sm:block text-[10px] text-darkbrown-700 font-medium -mt-1 tracking-tight truncate">
-              Pure Natural Living &bull; B5 Coin Ecosystem
+              Pure Natural Living &bull; MG Membership &amp; Rewards
             </p>
           </div>
         </div>
 
         {/* Right Navigation & Badges */}
-        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Shopping Home Link (Desktop) */}
+          <button
+            onClick={() => onNavigate('home')}
+            className={`hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold transition-colors border ${
+              currentTab === 'home'
+                ? 'bg-magizh-800 border-magizh-900 text-white'
+                : 'bg-cream-100 hover:bg-cream-200 border-cream-300 text-darkbrown-800'
+            }`}
+          >
+            <span>Shopping</span>
+          </button>
+
+          {/* My Orders Link (Desktop) */}
+          {isLoggedIn && (
+            <button
+              onClick={() => onNavigate('orders')}
+              className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold transition-colors border ${
+                currentTab === 'orders'
+                  ? 'bg-magizh-800 border-magizh-900 text-white'
+                  : 'bg-cream-100 hover:bg-cream-200 border-cream-300 text-darkbrown-800'
+              }`}
+            >
+              <span>My Orders</span>
+            </button>
+          )}
+
+          {/* Native MG Membership Link */}
+          <button
+            onClick={() => {
+              if (!isLoggedIn) onOpenAuth();
+              else onNavigate('membership');
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-xs font-bold transition-all border cursor-pointer ${
+              currentTab === 'membership' || currentTab === 'user'
+                ? 'bg-amber-600 border-amber-700 text-white shadow-sm'
+                : 'bg-gradient-to-r from-amber-50 to-amber-100 hover:from-amber-100 hover:to-amber-200 border-amber-300 text-amber-900 shadow-2xs'
+            }`}
+            title="MG Membership, Referrals, Wallets & Level Tracking"
+          >
+            <Crown className={`w-3.5 h-3.5 ${currentTab === 'membership' || currentTab === 'user' ? 'text-white' : 'text-amber-600'}`} />
+            <span className="font-extrabold tracking-tight">MG Membership</span>
+          </button>
+
           {/* Partner Shops Directory (Customer Facing) */}
           <button
             onClick={() => {
               if (!isLoggedIn) onOpenAuth();
               else onNavigate('partner-shops');
             }}
-            className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-colors border ${
+            className={`hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-colors border ${
               currentTab === 'partner-shops'
                 ? 'bg-blue-50 border-blue-300 text-blue-900'
                 : 'bg-cream-100 hover:bg-cream-200 border-cream-300 text-darkbrown-800'
@@ -112,18 +155,18 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
             <span>Partner Shops</span>
           </button>
 
-          {/* B5 Coin Wallet Badge */}
+          {/* My Wallet (MG Coin Wallet Badge) */}
           {isLoggedIn ? (
             <button
               onClick={() => onNavigate('wallet')}
               className="flex items-center gap-1 sm:gap-1.5 bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 hover:border-b5-400 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full shadow-2xs hover:shadow transition-all group shrink-0"
-              title="Click to view your B5 Coin Wallet"
+              title="Click to view your My Wallet (MG Coins)"
             >
               <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-gradient-to-br from-b5-500 to-b5-700 text-white flex items-center justify-center shadow-inner group-hover:rotate-12 transition-transform shrink-0">
                 <Coins className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </div>
               <div className="text-left pr-0.5 sm:pr-1">
-                <span className="hidden sm:block text-[10px] font-semibold text-b5-800 leading-none">My B5 Coins</span>
+                <span className="hidden sm:block text-[10px] font-semibold text-b5-800 leading-none">My Wallet</span>
                 <span className="text-xs font-black text-b5-700 leading-tight">
                   {coinAccount.availableBalance}
                 </span>
@@ -197,6 +240,24 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
                   </div>
 
                   <div className="py-1">
+                    {/* 0. Native MG Membership */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false);
+                        onNavigate('membership');
+                      }}
+                      className="w-full text-left px-4 py-2.5 text-xs flex items-center gap-2.5 bg-amber-50/80 hover:bg-amber-100/80 text-amber-950 font-bold transition-colors border-b border-cream-200"
+                    >
+                      <Crown className="w-4 h-4 text-amber-600 shrink-0" />
+                      <div className="flex items-center justify-between flex-1">
+                        <span>MG Membership</span>
+                        <span className="text-[9px] font-black uppercase bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded">
+                          L1–L7
+                        </span>
+                      </div>
+                    </button>
+
                     {/* 1. My Profile */}
                     <button
                       type="button"
@@ -236,7 +297,7 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
                       <span>My Address</span>
                     </button>
 
-                    {/* 4. B5 Coin Wallet */}
+                    {/* 4. MG Coin Wallet */}
                     <button
                       type="button"
                       onClick={() => {
@@ -247,7 +308,7 @@ export const CustomerHeader: React.FC<CustomerHeaderProps> = ({
                     >
                       <Coins className="w-4 h-4 text-b5-600 shrink-0" />
                       <div className="flex items-center justify-between flex-1">
-                        <span>B5 Coin Wallet</span>
+                        <span>MG Coin Wallet</span>
                         <span className="text-[10px] font-black text-b5-700 bg-b5-50 px-1.5 py-0.5 rounded">
                           {coinAccount.availableBalance}
                         </span>

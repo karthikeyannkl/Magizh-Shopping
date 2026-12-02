@@ -10,11 +10,12 @@ import { ProductDetailModal } from './components/customer/ProductDetailModal';
 import { CartPage } from './components/customer/CartPage';
 import { CheckoutFlow } from './components/customer/CheckoutFlow';
 import { OrderHistoryAndTracking } from './components/customer/OrderHistoryAndTracking';
-import { B5CoinWalletPage } from './components/customer/B5CoinWalletPage';
+import { MgCoinWalletPage } from './components/customer/MgCoinWalletPage';
 import { CustomerAccount } from './components/customer/CustomerAccount';
 import { PartnerDashboard } from './components/partner/PartnerDashboard';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { PartnerShopsDirectory } from './components/customer/PartnerShopsDirectory';
+import { MgMembershipPortal } from './components/mg/MgMembershipPortal';
 import { PartnerAuthGuard } from './components/common/PartnerAuthGuard';
 import { AdminAuthGuard } from './components/common/AdminAuthGuard';
 import { RoyalCelebrationModal, CelebrationData } from './components/common/RoyalCelebrationModal';
@@ -26,9 +27,11 @@ import { Store, Shield, TrendingUp, Sparkles, Heart, ExternalLink } from 'lucide
 // Path-to-Route Mapper
 export const getRouteFromPath = (pathname: string): string => {
   const p = (pathname || '/').toLowerCase().trim();
+  if (p === '/membership' || p.startsWith('/membership/') || p === '/user' || p.startsWith('/user/')) return 'membership';
+  if (p === '/join' || p.startsWith('/join/')) return 'membership';
   if (p === '/admin' || p.startsWith('/admin/')) return 'admin';
   if (p === '/partner' || p.startsWith('/partner/')) return 'partner';
-  if (p === '/referral' || p.startsWith('/referral/') || p === '/sales' || p.startsWith('/sales/')) return 'wallet';
+  if (p === '/referral' || p.startsWith('/referral/') || p === '/sales' || p.startsWith('/sales/')) return 'membership';
   if (p === '/cart' || p.startsWith('/cart/')) return 'cart';
   if (p === '/checkout' || p.startsWith('/checkout/')) return 'checkout';
   if (p === '/orders' || p.startsWith('/orders/')) return 'orders';
@@ -46,13 +49,15 @@ export const getPathFromRoute = (route: string): string => {
     case 'admin-orders':
     case 'test-suite':
       return '/admin';
+    case 'membership':
+    case 'user':
+    case 'referral':
+    case 'sales':
+      return '/membership';
     case 'partner':
     case 'partner-orders':
     case 'partner-inventory':
       return '/partner';
-    case 'referral':
-    case 'sales':
-      return '/wallet';
     case 'cart':
       return '/cart';
     case 'checkout':
@@ -88,6 +93,18 @@ export default function App() {
   const [checkoutCoupon, setCheckoutCoupon] = useState<Coupon | undefined>(undefined);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [returnToCheckoutAfterLogin, setReturnToCheckoutAfterLogin] = useState(false);
+  const [pendingSponsorCode, setPendingSponsorCode] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      const m = window.location.pathname.match(/^\/join\/([A-Za-z0-9_-]+)/i);
+      if (m && m[1]) {
+        const code = m[1].toUpperCase();
+        try { sessionStorage.setItem('magizh_pending_sponsor', code); } catch (_) {}
+        return code;
+      }
+      try { return sessionStorage.getItem('magizh_pending_sponsor') || ''; } catch (_) {}
+    }
+    return '';
+  });
   const [cartCount, setCartCount] = useState(
     StorageService.getCart().reduce((acc, it) => acc + it.quantity, 0)
   );
@@ -132,7 +149,7 @@ export default function App() {
             const unread = data.notifications[0];
             setGlobalCelebration({
               type: 'coin_credit',
-              title: 'B5 Coins Arrived in Your Wallet!',
+              title: 'MG Coins Arrived in Your Wallet!',
               message: unread.reason,
               coinsCredited: unread.coins,
               previousBalance: unread.previousBalance,
@@ -324,7 +341,7 @@ export default function App() {
               <div className="w-16 h-16 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto shadow-inner">
                 <TrendingUp className="w-8 h-8 text-amber-700" />
               </div>
-              <h2 className="text-lg font-black text-darkbrown-900">Sign In to Access Your B5 Wallet</h2>
+              <h2 className="text-lg font-black text-darkbrown-900">Sign In to Access Your MG Wallet</h2>
               <p className="text-xs text-gray-600">View available coin balance, transaction ledger, and special loyalty rewards.</p>
               <button
                 type="button"
@@ -337,9 +354,43 @@ export default function App() {
           );
         }
         return (
-          <B5CoinWalletPage
+          <MgCoinWalletPage
             onStartShopping={() => navigateTo('home')}
             onNavigateReferral={() => navigateTo('referral')}
+          />
+        );
+      case 'membership':
+      case 'user':
+        if (!StorageService.isAuthenticated()) {
+          return (
+            <div className="max-w-md mx-auto my-12 p-6 sm:p-8 bg-white rounded-3xl border border-cream-300 text-center space-y-4 shadow-xl">
+              <div className="w-16 h-16 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto shadow-inner">
+                <Shield className="w-8 h-8 text-amber-800" />
+              </div>
+              <h2 className="text-lg font-black text-darkbrown-900">Sign In to Access MG Membership</h2>
+              {pendingSponsorCode && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
+                  Referral Invite Active: Sponsor <span className="font-mono font-black">{pendingSponsorCode}</span>
+                </div>
+              )}
+              <p className="text-xs text-gray-600">
+                Sign in with your Magizh Shopping account (single unified login) to access MG Membership, Referrals, Wallets, Withdrawals &amp; Level Tracking.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="w-full py-3 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold text-xs sm:text-sm shadow-md transition-all cursor-pointer"
+              >
+                Sign In / Register with Magizh Shopping
+              </button>
+            </div>
+          );
+        }
+        return (
+          <MgMembershipPortal
+            shoppingUser={currentUser}
+            initialSponsorCode={pendingSponsorCode}
+            onNavigateShopping={() => navigateTo('home')}
           />
         );
       case 'account':
@@ -359,7 +410,7 @@ export default function App() {
                 <Store className="w-8 h-8 text-emerald-800" />
               </div>
               <h2 className="text-lg font-black text-darkbrown-900">Sign In for Partner Shopping</h2>
-              <p className="text-xs text-gray-600">Please sign in to locate authorized franchise shops and redeem your B5 Coins in-store.</p>
+              <p className="text-xs text-gray-600">Please sign in to locate authorized franchise shops and redeem your MG Coins in-store.</p>
               <button
                 type="button"
                 onClick={() => setAuthModalOpen(true)}

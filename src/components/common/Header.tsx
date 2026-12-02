@@ -49,12 +49,12 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onNavigate, onOpenAu
       <div className="bg-gradient-to-r from-magizh-900 via-magizh-800 to-darkbrown-900 text-white text-xs px-3 py-1.5 flex items-center justify-between">
         <div className="flex items-center space-x-2 truncate">
           <span className="bg-b5-600 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider">
-            B5 Rewards
+            MG Rewards
           </span>
-          <span className="truncate">Earn up to 5% B5 Coins on all Traditional Millets &amp; Cold-Pressed Oils!</span>
+          <span className="truncate">Earn up to 5% MG Coins on all Traditional Millets &amp; Cold-Pressed Oils!</span>
         </div>
         <div className="flex items-center space-x-3 text-[11px] shrink-0 font-medium">
-          <span className="text-cream-200">1 B5 Coin = ₹1</span>
+          <span className="text-cream-200">1 MG Coin = ₹1</span>
         </div>
       </div>
 
@@ -78,7 +78,7 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onNavigate, onOpenAu
               </span>
             </div>
             <p className="text-[10px] text-darkbrown-700 font-medium -mt-1 tracking-tight">
-              Pure Natural Living &bull; B5 Coin Ecosystem
+              Pure Natural Living &bull; MG Coin Ecosystem
             </p>
           </div>
         </div>
@@ -99,17 +99,17 @@ export const Header: React.FC<HeaderProps> = ({ currentTab, onNavigate, onOpenAu
             <span>Partner Shops</span>
           </button>
 
-          {/* B5 Coin Wallet Badge */}
+          {/* MG Coin Wallet Badge */}
           <button
             onClick={() => onNavigate('wallet')}
             className="flex items-center gap-1.5 bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 hover:border-b5-400 px-2.5 py-1.5 rounded-full shadow-sm hover:shadow transition-all group"
-            title="Click to view B5 Coin Wallet"
+            title="Click to view MG Coin Wallet"
           >
             <div className="w-6 h-6 rounded-full bg-gradient-to-br from-b5-500 to-b5-700 text-white flex items-center justify-center shadow-inner group-hover:rotate-12 transition-transform">
               <Coins className="w-3.5 h-3.5" />
             </div>
             <div className="text-left pr-1">
-              <span className="text-[10px] block font-semibold text-b5-800 leading-none">B5 Coins</span>
+              <span className="text-[10px] block font-semibold text-b5-800 leading-none">MG Coins</span>
               <span className="text-xs font-black text-b5-700 leading-tight">
                 {coinAccount.availableBalance}
               </span>

@@ -20,11 +20,11 @@ export const CustomerFooter: React.FC<CustomerFooterProps> = ({ onNavigate }) =>
             </span>
           </div>
           <p className="text-xs text-gray-600 leading-relaxed">
-            Modern Indian e-commerce celebrating traditional Tamil Nadu millets, stone-ground podis, wood-pressed virgin oils, and natural living with 100% genuine B5 Coin rewards.
+            Modern Indian e-commerce celebrating traditional Tamil Nadu millets, stone-ground podis, wood-pressed virgin oils, and natural living with 100% genuine MG Coin rewards.
           </p>
           <div className="flex items-center gap-2 text-[11px] text-magizh-800 font-bold bg-magizh-50 px-3 py-1.5 rounded-xl border border-magizh-200 w-fit">
             <Coins className="w-3.5 h-3.5 text-b5-600" />
-            <span>1 B5 Coin = ₹1 &bull; Up to 50% Redemption</span>
+            <span>1 MG Coin = ₹1 &bull; Up to 50% Redemption</span>
           </div>
         </div>
 
@@ -77,7 +77,7 @@ export const CustomerFooter: React.FC<CustomerFooterProps> = ({ onNavigate }) =>
             <li>
               <button onClick={() => onNavigate('wallet')} className="hover:text-magizh-800 transition-colors flex items-center gap-1.5">
                 <Coins className="w-3.5 h-3.5 text-b5-600" />
-                <span>B5 Coin Wallet &amp; Rewards</span>
+                <span>MG Coin Wallet &amp; Rewards</span>
               </button>
             </li>
             <li>

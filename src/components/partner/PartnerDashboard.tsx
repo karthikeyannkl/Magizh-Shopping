@@ -467,7 +467,7 @@ export const PartnerDashboard: React.FC = () => {
         alert(data.error || 'Failed to approve bill.');
       } else {
         setStatusNotice(
-          `Payment Confirmed for Bill #${data.bill.billNumber}! Receipt #${data.bill.receiptNumber} issued & ${data.bill.coinsToRedeem} B5 Coins deducted.`
+          `Payment Confirmed for Bill #${data.bill.billNumber}! Receipt #${data.bill.receiptNumber} issued & ${data.bill.coinsToRedeem} MG Coins deducted.`
         );
         loadServerBills();
         setTimeout(() => setStatusNotice(null), 5000);
@@ -627,11 +627,11 @@ export const PartnerDashboard: React.FC = () => {
 
     const maxCap = Math.floor(posBillAmount * (partnerCapPercent / 100));
     if (posCoinsToRedeem > maxCap) {
-      setPosError(`Redemption exceeds the ${partnerCapPercent}% cap (Max allowed: ${maxCap} B5 Coins = ₹${maxCap}).`);
+      setPosError(`Redemption exceeds the ${partnerCapPercent}% cap (Max allowed: ${maxCap} MG Coins = ₹${maxCap}).`);
       return;
     }
     if (posCoinsToRedeem > posCustomerCoins) {
-      setPosError(`Customer has only ${posCustomerCoins} B5 Coins available.`);
+      setPosError(`Customer has only ${posCustomerCoins} MG Coins available.`);
       return;
     }
 
@@ -944,7 +944,7 @@ export const PartnerDashboard: React.FC = () => {
             </div>
 
             <div className="bg-white p-4 rounded-2xl border border-cream-300 shadow-2xs">
-              <span className="text-[11px] text-gray-500 font-bold uppercase block">Total B5 Coin Redemptions</span>
+              <span className="text-[11px] text-gray-500 font-bold uppercase block">Total MG Coin Redemptions</span>
               <span className="text-xl sm:text-2xl font-black text-amber-700 mt-1 block font-mono">
                 {totalCoinsRedeemedSum} <span className="text-xs text-gray-500 font-normal">Coins</span>
               </span>
@@ -969,7 +969,7 @@ export const PartnerDashboard: React.FC = () => {
                   <span>Instant Customer Billing (POS)</span>
                 </div>
                 <p className="text-xs text-amber-800/80 mb-4">
-                  Look up registered customer by mobile, calculate B5 Coin redemption up to {storeDiscountPercentage}%, and send payment request.
+                  Look up registered customer by mobile, calculate MG Coin redemption up to {storeDiscountPercentage}%, and send payment request.
                 </p>
               </div>
               <button
@@ -1012,7 +1012,7 @@ export const PartnerDashboard: React.FC = () => {
               <span>Customer In-Store Billing &amp; Coin Redemption</span>
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
-              Enter customer mobile number, calculate eligible B5 Coins at {storeDiscountPercentage}%, and dispatch payment request.
+              Enter customer mobile number, calculate eligible MG Coins at {storeDiscountPercentage}%, and dispatch payment request.
             </p>
           </div>
 
@@ -1086,7 +1086,7 @@ export const PartnerDashboard: React.FC = () => {
 
                   {/* Available Coin Balance Card */}
                   <div className="bg-amber-50 border border-amber-200 px-4 py-2.5 rounded-xl text-right sm:text-right shrink-0">
-                    <span className="text-[10px] text-amber-800 font-bold uppercase block">Available B5 Coins</span>
+                    <span className="text-[10px] text-amber-800 font-bold uppercase block">Available MG Coins</span>
                     <div className="flex items-center justify-end gap-1.5 mt-0.5">
                       <Coins className="w-4 h-4 text-amber-600" />
                       <span className="text-lg font-black text-amber-900 font-mono">
@@ -1191,7 +1191,7 @@ export const PartnerDashboard: React.FC = () => {
               {actualCoinsToRedeem < eligibleCoinsRaw && searchedCustomer && (
                 <p className="text-[11px] text-amber-800 font-semibold bg-amber-100/60 p-2 rounded-lg flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span>Customer only has {availableCustomerCoins} B5 Coins. Redeeming {actualCoinsToRedeem} coins, and the remaining payable is ₹{remainingPayableAmount}.</span>
+                  <span>Customer only has {availableCustomerCoins} MG Coins. Redeeming {actualCoinsToRedeem} coins, and the remaining payable is ₹{remainingPayableAmount}.</span>
                 </p>
               )}
             </div>
@@ -1242,7 +1242,7 @@ export const PartnerDashboard: React.FC = () => {
                 )}
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Customer confirmed payments appear here. Verify cash or bank alert with UTR, then click confirm to complete transaction and deduct B5 Coins.
+                Customer confirmed payments appear here. Verify cash or bank alert with UTR, then click confirm to complete transaction and deduct MG Coins.
               </p>
             </div>
             <button
@@ -2062,7 +2062,7 @@ export const PartnerDashboard: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-blue-950 mb-1">
-                    Store B5 Coin Discount Cap Percentage (%) *
+                    Store MG Coin Discount Cap Percentage (%) *
                   </label>
                   <div className="relative">
                     <input
@@ -2077,7 +2077,7 @@ export const PartnerDashboard: React.FC = () => {
                     <span className="absolute right-3.5 top-2 text-xs font-bold text-gray-500">%</span>
                   </div>
                   <span className="text-[10px] text-gray-500 mt-1 block">
-                    Maximum bill percentage customer can redeem using B5 Coins (5% to 50%).
+                    Maximum bill percentage customer can redeem using MG Coins (5% to 50%).
                   </span>
                 </div>
               </div>
@@ -2146,7 +2146,7 @@ export const PartnerDashboard: React.FC = () => {
           <div className="bg-white rounded-3xl shadow-2xl border border-cream-300 w-full max-w-lg overflow-hidden animate-in zoom-in-95">
             <div className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white p-5 flex items-center justify-between">
               <div>
-                <h3 className="font-extrabold text-sm sm:text-base">In-Store B5 Coin POS Billing</h3>
+                <h3 className="font-extrabold text-sm sm:text-base">In-Store MG Coin POS Billing</h3>
                 <p className="text-xs text-blue-200">{activePartner.shopName}</p>
               </div>
               <button
@@ -2213,7 +2213,7 @@ export const PartnerDashboard: React.FC = () => {
 
               <div>
                 <label className="block text-gray-700 font-bold mb-1">
-                  B5 Coins to Redeem (Max {partnerCapPercent}%: ₹{Math.floor(posBillAmount * (partnerCapPercent / 100))}) *
+                  MG Coins to Redeem (Max {partnerCapPercent}%: ₹{Math.floor(posBillAmount * (partnerCapPercent / 100))}) *
                 </label>
                 <input
                   type="number"

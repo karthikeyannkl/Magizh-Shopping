@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   ShoppingBag,
+  UserCheck,
 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
 import { User } from '../../types';
@@ -38,6 +39,57 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [sponsorCode, setSponsorCode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return sessionStorage.getItem('pending_sponsor_code') || '';
+    }
+    return '';
+  });
+  const [sponsorInfo, setSponsorInfo] = useState<{ name: string; memberId: string } | null>(null);
+  const [isSponsorLocked, setIsSponsorLocked] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return !!sessionStorage.getItem('pending_sponsor_code');
+    }
+    return false;
+  });
+  const [validatingSponsor, setValidatingSponsor] = useState(false);
+
+  // Check pending sponsor referral from URL on open
+  useEffect(() => {
+    if (isOpen && typeof window !== 'undefined') {
+      const code = sessionStorage.getItem('pending_sponsor_code');
+      if (code) {
+        setSponsorCode(code);
+        setIsSponsorLocked(true);
+        setView('register');
+      }
+    }
+  }, [isOpen]);
+
+  // Validate Sponsor ID in real-time
+  useEffect(() => {
+    if (!sponsorCode.trim()) {
+      setSponsorInfo(null);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        setValidatingSponsor(true);
+        const res = await fetch(`/api/referral/validate/${encodeURIComponent(sponsorCode.trim())}`);
+        const data = await res.json();
+        if (data.valid && data.sponsor) {
+          setSponsorInfo(data.sponsor);
+        } else {
+          setSponsorInfo(null);
+        }
+      } catch {
+        setSponsorInfo(null);
+      } finally {
+        setValidatingSponsor(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [sponsorCode]);
 
   // Password visibility
   const [showPassword, setShowPassword] = useState(false);
@@ -174,6 +226,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           email: email.trim().toLowerCase(),
           password,
           confirmPassword,
+          referredBy: sponsorCode.trim() || undefined,
         }),
       });
 
@@ -181,7 +234,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setLoading(false);
 
       if (res.ok && data.user) {
-        try { sessionStorage.setItem('magizh_intro_shown', 'true'); } catch {}
+        try {
+          sessionStorage.setItem('magizh_intro_shown', 'true');
+          sessionStorage.removeItem('pending_sponsor_code');
+        } catch {}
         StorageService.saveUser(data.user);
         StorageService.setCurrentUser(data.user);
 
@@ -322,7 +378,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {view === 'forgot' && 'Password Recovery'}
           </h3>
           <p className="text-xs text-cream-200 mt-1">
-            {view === 'login' && 'Sign in to access your 50% B5 Coin savings & order history'}
+            {view === 'login' && 'Sign in to access your 50% MG Coin savings & order history'}
             {view === 'register' && 'Join Magizh Shopping for pure traditional wellness & rewards'}
             {view === 'forgot' && 'Reset your password securely via email verification'}
           </p>
@@ -471,6 +527,43 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     required
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-darkbrown-900 mb-1 flex items-center justify-between">
+                  <span>Sponsor ID / Referral Code (Optional)</span>
+                  {isSponsorLocked && (
+                    <span className="text-[10px] text-emerald-700 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full font-bold">
+                      Referral Link Applied
+                    </span>
+                  )}
+                </label>
+                <div className="relative">
+                  <UserCheck className="w-4 h-4 absolute left-3 top-2.5 text-gray-400" />
+                  <input
+                    type="text"
+                    value={sponsorCode}
+                    onChange={(e) => {
+                      if (!isSponsorLocked) setSponsorCode(e.target.value.toUpperCase());
+                    }}
+                    disabled={isSponsorLocked}
+                    placeholder="e.g. MC63171"
+                    className={`w-full pl-9 pr-3 py-2 bg-cream-50 border border-cream-300 rounded-xl text-xs sm:text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-magizh-700 text-darkbrown-900 ${
+                      isSponsorLocked ? 'bg-emerald-50/70 border-emerald-300 text-emerald-950 cursor-not-allowed' : ''
+                    }`}
+                  />
+                </div>
+                {validatingSponsor && (
+                  <p className="text-[11px] text-gray-500 mt-1">Verifying sponsor code...</p>
+                )}
+                {sponsorInfo && (
+                  <div className="mt-1.5 p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-[11px] text-emerald-900 flex items-center gap-1.5 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      Direct Sponsor: <strong>{sponsorInfo.name}</strong> ({sponsorInfo.memberId})
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div>

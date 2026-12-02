@@ -53,6 +53,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { AdminSidebar, AdminTab } from './AdminSidebar';
+import { MgAdminConsole } from '../mg/MgAdminConsole';
 import { ImageGalleryModal } from './ImageGalleryModal';
 import { StorageService, subscribe } from '../../services/storage';
 import {
@@ -103,7 +104,7 @@ export const AdminPanel: React.FC = () => {
   const [activeSidebarTab, setActiveSidebarTab] = useState<AdminTab>(() => {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('tab');
-      if (param && ['dashboard', 'orders', 'products', 'categories', 'gallery', 'customers', 'coins', 'payments', 'partners', 'partnerPayments', 'inventory', 'reports', 'settings', 'database'].includes(param)) {
+      if (param && ['dashboard', 'orders', 'membership', 'leveltracking', 'products', 'categories', 'gallery', 'customers', 'coins', 'payments', 'partners', 'partnerPayments', 'inventory', 'reports', 'settings', 'database'].includes(param)) {
         return param as AdminTab;
       }
     }
@@ -1039,7 +1040,7 @@ export const AdminPanel: React.FC = () => {
           'admin',
           'Administrator',
           'REWARD_COIN_CREDIT',
-          `Credited ${res.transaction?.amount || 0} B5 Coins to customer ${updated.customerName} for order ${updated.orderNumber}`
+          `Credited ${res.transaction?.amount || 0} MG Coins to customer ${updated.customerName} for order ${updated.orderNumber}`
         );
       }
     } else if (newStatus === 'Cancelled' && updated && updated.coinsRedeemed > 0) {
@@ -1135,7 +1136,7 @@ export const AdminPanel: React.FC = () => {
       'UPDATE_COIN_RULES',
       `Updated rules: Base ${coinRules.earningPercentage}%, Max Redeem ${coinRules.maxRedemptionCapPercentage}%, Expiry ${coinRules.expiryDays}d`
     );
-    showNotification('B5 Coin global rules updated successfully!');
+    showNotification('MG Coin global rules updated successfully!');
   };
 
   // 4. Manual Coin Request Approval / Rejection (Phase 1)
@@ -1379,8 +1380,8 @@ export const AdminPanel: React.FC = () => {
       { id: 9, title: 'Product deletion allowed when no order references exist' },
       { id: 10, title: 'Category creation, editing, and deletion' },
       { id: 11, title: 'Promotional banner creation and customer home reflection' },
-      { id: 12, title: '50% B5 Coin redemption ceiling enforcement at online checkout (1 B5 Coin = ₹1)' },
-      { id: 13, title: 'Partner in-store B5 Coin transaction respecting 50% ceiling and partner cap' },
+      { id: 12, title: '50% MG Coin redemption ceiling enforcement at online checkout (1 MG Coin = ₹1)' },
+      { id: 13, title: 'Partner in-store MG Coin transaction respecting 50% ceiling and partner cap' },
       { id: 14, title: 'Unique in-store receipt generation with customer details, coin discount, cash paid, and partner commission' },
       { id: 15, title: 'Atomic coin balance deduction and ledger record creation' },
       { id: 16, title: 'Unauthorized role route protection (Customer blocked from Partner/Admin dashboards)' },
@@ -1611,16 +1612,16 @@ export const AdminPanel: React.FC = () => {
       details: `Promotional banner "${testBanner.title}" saved and broadcast to customer home page.`,
     });
 
-    // Test 12: 50% B5 Coin redemption ceiling enforcement at online checkout
+    // Test 12: 50% MG Coin redemption ceiling enforcement at online checkout
     const test12 = calculateMaxRedemption(1000, 800, 50);
     completed.push({
       id: 12,
       title: testsToRun[11].title,
       status: test12.maxCapAllowed === 500 && test12.maxRedeemableCoins === 500 ? 'passed' : 'failed',
-      details: `Eligible: ₹1,000 | Available: 800 coins | Max allowed: ${test12.maxRedeemableCoins} B5 Coins (Exact 50% cap = ₹500 discount).`,
+      details: `Eligible: ₹1,000 | Available: 800 coins | Max allowed: ${test12.maxRedeemableCoins} MG Coins (Exact 50% cap = ₹500 discount).`,
     });
 
-    // Test 13 & 14 & 15: Partner in-store B5 Coin transaction, unique receipt, atomic deduction
+    // Test 13 & 14 & 15: Partner in-store MG Coin transaction, unique receipt, atomic deduction
     const partner = partners[0];
     const initialAcc = StorageService.getCoinAccount(testCust.id);
     initialAcc.availableBalance = 300;
@@ -1740,11 +1741,12 @@ export const AdminPanel: React.FC = () => {
     switch (tab) {
       case 'dashboard': return 'Executive Dashboard & Live Database Stats';
       case 'orders': return 'Order Pipeline & Fulfillment Management';
+      case 'membership': return 'Unified Membership & Wallets Management';
       case 'products': return 'Product Catalog, Variants & Availability';
       case 'categories': return 'Product Categories CMS';
       case 'gallery': return 'Reusable Image Gallery & Storage';
       case 'customers': return 'Customer Directory & Accounts';
-      case 'coins': return 'B5 Coin Rules, Approvals & Global Ledger';
+      case 'coins': return 'MG Coin Rules, Approvals & Global Ledger';
       case 'payments': return 'UPI Payment Verification & Store Config';
       case 'partners': return 'Partner Franchise Applications & Stores';
       case 'inventory': return 'Inventory Tracking & Low Stock Alerts';
@@ -1759,6 +1761,7 @@ export const AdminPanel: React.FC = () => {
     switch (tab) {
       case 'dashboard': return 'Real-time sales, order fulfillment, and customer transaction statistics';
       case 'orders': return 'Manage incoming UPI payments, packed status, dispatch tracking, and delivery archives';
+      case 'membership': return 'Approve ₹1,100 memberships, credit direct sponsor commissions, process bank withdrawals, and edit official payment details';
       case 'products': return 'Add new products, configure multi-size weight variants, and toggle Coming Soon status';
       case 'categories': return 'Organize store catalog hierarchy and customer navigation categories';
       case 'gallery': return 'Permanent reusable product image store with instant URL assignment';
@@ -1866,7 +1869,7 @@ export const AdminPanel: React.FC = () => {
                     </span>
                     <h2 className="text-xl sm:text-2xl font-black tracking-tight">Executive Operations Dashboard</h2>
                     <p className="text-xs sm:text-sm text-gray-300 mt-1 max-w-xl">
-                      Real-time operations center for Magizh Shopping & B5 Coin Ecosystem. All metrics reflect live SQLite database records.
+                      Real-time operations center for Magizh Shopping & MG Coin Ecosystem. All metrics reflect live SQLite database records.
                     </p>
                   </div>
 
@@ -1902,7 +1905,7 @@ export const AdminPanel: React.FC = () => {
                     </div>
                     <div>
                       <span className="font-black text-sm text-darkbrown-900 flex items-center gap-2">
-                        <span>Pending B5 Coin Credit Requests: {manualRequests.filter((r) => r.status === 'pending').length} Action Required</span>
+                        <span>Pending MG Coin Credit Requests: {manualRequests.filter((r) => r.status === 'pending').length} Action Required</span>
                         <span className="bg-red-500 text-white font-mono text-[10px] px-2 py-0.2 rounded-full animate-pulse">Urgent</span>
                       </span>
                       <p className="text-xs text-amber-900 mt-0.5">
@@ -2145,7 +2148,7 @@ export const AdminPanel: React.FC = () => {
                       <span className="font-bold text-indigo-700">{images.length} in Library</span>
                     </div>
                     <div className="flex justify-between items-center py-1.5 border-b border-cream-100">
-                      <span className="text-gray-500 font-medium">B5 Coins Balance:</span>
+                      <span className="text-gray-500 font-medium">MG Coins Balance:</span>
                       <span className="font-bold text-amber-700">Double-Entry Ledger</span>
                     </div>
                     <div className="flex justify-between items-center py-1.5">
@@ -3206,7 +3209,7 @@ export const AdminPanel: React.FC = () => {
                     </span>
                     {ord.coinsRedeemed > 0 && (
                       <span className="text-b5-700 text-[11px] font-bold">
-                        (-{ord.coinsRedeemed} B5 Coins Applied)
+                        (-{ord.coinsRedeemed} MG Coins Applied)
                       </span>
                     )}
                   </div>
@@ -3244,7 +3247,7 @@ export const AdminPanel: React.FC = () => {
                       {ord.coinsRedeemed > 0 && (
                         <div>
                           <div className="flex justify-between text-b5-800 font-bold">
-                            <span>B5 Coins Discount:</span>
+                            <span>MG Coins Discount:</span>
                             <span className="font-mono">-₹{ord.coinDiscountAmount || ord.coinsRedeemed} ({ord.coinsRedeemed} Coins)</span>
                           </div>
                           {Array.isArray(ord.productCoinRedemptions) && ord.productCoinRedemptions.length > 0 && (
@@ -3470,6 +3473,13 @@ export const AdminPanel: React.FC = () => {
               </div>
             );
           })()}
+        </div>
+      )}
+
+      {/* 1.5. INTEGRATED MG MEMBERSHIP MANAGEMENT CONSOLE (PROJECT B UNIFIED) */}
+      {(activeSidebarTab === 'membership' || activeSidebarTab === 'leveltracking') && (
+        <div className="animate-in fade-in duration-150">
+          <MgAdminConsole />
         </div>
       )}
 
@@ -3923,7 +3933,7 @@ export const AdminPanel: React.FC = () => {
                 Promotional Banners & Festival Campaign Manager
               </h2>
               <p className="text-xs text-gray-500">
-                Configure promotional cards for Today's Offers, Festival Discounts, and B5 Coin multipliers
+                Configure promotional cards for Today's Offers, Festival Discounts, and MG Coin multipliers
               </p>
             </div>
             <button
@@ -4020,13 +4030,13 @@ export const AdminPanel: React.FC = () => {
       {/* 5. COINS & LEDGER (Customer Requests Priority First - Item 12) */}
       {activeSidebarTab === 'coins' && (
         <div className="space-y-6">
-          {/* A. Customer B5 Coin Credit Requests (Priority #1 - Shown at top) */}
+          {/* A. Customer MG Coin Credit Requests (Priority #1 - Shown at top) */}
           <div className="bg-white rounded-3xl border border-cream-300 p-5 shadow-2xs space-y-4">
             <div className="border-b border-cream-200 pb-3 flex justify-between items-center">
               <div>
                 <h2 className="text-sm font-extrabold text-darkbrown-900 flex items-center gap-2">
                   <Coins className="w-4 h-4 text-b5-700" />
-                  <span>Customer B5 Coin Credit Requests</span>
+                  <span>Customer MG Coin Credit Requests</span>
                 </h2>
                 <p className="text-xs text-gray-500">
                   Manual verification &amp; atomic wallet credit by Magizh Administrator. Pending requests prioritized first.
@@ -4230,10 +4240,10 @@ export const AdminPanel: React.FC = () => {
             <div className="border-b border-cream-200 pb-3 flex justify-between items-center">
               <div>
                 <h2 className="text-sm font-extrabold text-darkbrown-900">
-                  Global B5 Coin Reward & Redemption Rules
+                  Global MG Coin Reward & Redemption Rules
                 </h2>
                 <p className="text-xs text-gray-500">
-                  Default conversion: 1 B5 Coin = ₹1 redemption value &bull; 50% max order cap enforced
+                  Default conversion: 1 MG Coin = ₹1 redemption value &bull; 50% max order cap enforced
                 </p>
               </div>
               <button
@@ -4290,11 +4300,11 @@ export const AdminPanel: React.FC = () => {
             </div>
           </div>
 
-          {/* C. Platform B5 Coin Transaction Ledger */}
+          {/* C. Platform MG Coin Transaction Ledger */}
           <div className="bg-white rounded-3xl border border-cream-300 p-5 shadow-2xs space-y-4">
             <div className="border-b border-cream-200 pb-3 flex justify-between items-center">
               <div>
-                <h2 className="text-sm font-extrabold text-darkbrown-900">Platform B5 Coin Transaction Ledger</h2>
+                <h2 className="text-sm font-extrabold text-darkbrown-900">Platform MG Coin Transaction Ledger</h2>
                 <p className="text-xs text-gray-500">Atomic double-entry transaction trail</p>
               </div>
               <span className="text-xs font-mono font-bold text-gray-500">{ledger.length} entries</span>
@@ -5956,7 +5966,7 @@ export const AdminPanel: React.FC = () => {
                 </div>
               </div>
 
-              {/* Configurable B5 Coin Reward Rules & Badges */}
+              {/* Configurable MG Coin Reward Rules & Badges */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-cream-200 pt-3">
                 <div>
                   <label className="block text-gray-700 font-bold mb-1">
@@ -5982,7 +5992,7 @@ export const AdminPanel: React.FC = () => {
 
                 <div>
                   <label className="block text-gray-700 font-bold mb-1">
-                    B5 Coin Redemption Limit (%) *
+                    MG Coin Redemption Limit (%) *
                   </label>
                   <input
                     type="number"
@@ -5998,7 +6008,7 @@ export const AdminPanel: React.FC = () => {
                     className="w-full p-2 bg-cream-50/50 border border-emerald-300 rounded-xl font-black text-emerald-900"
                   />
                   <span className="text-[10px] text-gray-500">
-                    Max % of product price customer can pay using B5 coins (e.g. 10%, 30%, 50%).
+                    Max % of product price customer can pay using MG coins (e.g. 10%, 30%, 50%).
                   </span>
                 </div>
 
@@ -6312,7 +6322,7 @@ export const AdminPanel: React.FC = () => {
                   type="text"
                   value={editingBanner.subtitle}
                   onChange={(e) => setEditingBanner({ ...editingBanner, subtitle: e.target.value })}
-                  placeholder="e.g. Pay up to 50% using your B5 Coins"
+                  placeholder="e.g. Pay up to 50% using your MG Coins"
                   className="w-full p-2.5 bg-cream-50/50 border border-cream-300 rounded-xl"
                 />
               </div>
@@ -6386,7 +6396,7 @@ export const AdminPanel: React.FC = () => {
                     >
                       <option value="offers">🎁 Festival / Pongal Offer Details Page (offers)</option>
                       <option value="partner-shops">🏬 Partner Franchise Shops Directory (partner-shops)</option>
-                      <option value="wallet">🪙 B5 Coin Rewards & Referral Dashboard (wallet)</option>
+                      <option value="wallet">🪙 MG Coin Rewards & Referral Dashboard (wallet)</option>
                       <option value="category:Traditional Millet Products">🌾 Traditional Millet Products (category)</option>
                       <option value="category:Organic Cold-Pressed Oils">🛢️ Organic Cold-Pressed Oils (category)</option>
                       <option value="category:Heritage Sweeteners & Jaggery">🍯 Heritage Sweeteners & Jaggery (category)</option>

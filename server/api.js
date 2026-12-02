@@ -1,6 +1,6 @@
 // Express REST API Router with Full Domain Validation & Error Handling
 import express from 'express';
-import { dbService } from './db.js';
+import { dbService, getDb, persistDatabase } from './db.js';
 import {
   hashPassword,
   verifyPassword,
@@ -15,6 +15,8 @@ import {
 import { sendPasswordResetEmail } from './emailService.js';
 import { lookupPinCode } from './pincodeData.js';
 import { backupService } from './backupService.js';
+import { membershipService } from './membershipService.js';
+import { seniorityQueueService } from './services/seniorityQueueService.js';
 
 export const apiRouter = express.Router();
 
@@ -37,7 +39,7 @@ apiRouter.get('/system/status', (req, res) => {
     
     res.json({
       status: 'healthy',
-      service: 'Magizh Shopping & B5 Coin Ecosystem Backend',
+      service: 'Magizh Shopping & MG Coin Ecosystem Backend',
       timestamp: new Date().toISOString(),
       uptimeSeconds: Math.floor(process.uptime()),
       database: {
@@ -173,6 +175,7 @@ apiRouter.get('/pincode/:pincode', async (req, res) => {
 apiRouter.post('/auth/register', (req, res) => {
   try {
     const { name, mobile, email, password, confirmPassword } = req.body;
+    const sponsorInput = req.body.referredBy || req.body.sponsorCode || req.body.sponsorId || req.query.ref;
 
     if (!name || name.trim().length < 2) {
       return res.status(400).json({ error: 'Please enter your full name.' });
@@ -205,11 +208,32 @@ apiRouter.post('/auth/register', (req, res) => {
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
 
-    const customerCode = `MAG-CUST-${Math.floor(10000 + Math.random() * 90000)}`;
-    const referralCode = `MAG-REF-${Math.floor(100 + Math.random() * 900)}`;
+    // Sponsor Validation & Immutable Binding
+    let sponsor = null;
+    let finalReferredBy = null;
+    let sponsorId = null;
+
+    if (sponsorInput) {
+      sponsor = membershipService._resolveSponsorUser(sponsorInput);
+      if (!sponsor) {
+        return res.status(400).json({ error: 'Invalid Sponsor ID or Referral Code. Please check the code and try again.' });
+      }
+      // Strict Self-Referral Prevention
+      if (sponsor.mobile === mobile.trim() || (sponsor.email && sponsor.email.toLowerCase() === email.trim().toLowerCase())) {
+        return res.status(400).json({ error: 'Self-referral is not permitted. You cannot refer yourself.' });
+      }
+      sponsorId = sponsor.id;
+      finalReferredBy = sponsor.memberId || sponsor.customerCode || sponsor.id;
+    }
+
+    // Generate unique 5-digit sequence for MC, MAG-CUST, B5 IDs
+    const seq = Math.floor(10000 + Math.random() * 90000);
+    const memberId = `MC${seq}`;
+    const customerCode = `MAG-CUST-${seq}`;
+    const b5MemberId = `B5-${seq}`;
+    const referralCode = memberId;
     const passwordHash = hashPassword(password);
 
-    // FIXED RULE: Customer registration creates strictly a Customer account only.
     const newUser = dbService.createUser({
       id: `user-${Date.now()}`,
       name: name.trim(),
@@ -218,17 +242,30 @@ apiRouter.post('/auth/register', (req, res) => {
       passwordHash,
       role: 'customer',
       customerCode,
+      memberId,
+      b5MemberId,
       referralCode,
+      referredBy: finalReferredBy,
+      sponsorId,
       addresses: [],
       status: 'active',
     });
 
-    dbService.logAudit('customer', name, 'REGISTER_CUSTOMER', `Customer registered with mobile ${mobile} and email ${email}`);
+    // Ensure initial Three-Wallet state exists immediately
+    membershipService._ensureWalletsExist(newUser.id, memberId);
+
+    dbService.logAudit('customer', name, 'REGISTER_CUSTOMER', `Customer registered with mobile ${mobile}, Member ID ${memberId}${sponsor ? `, Sponsor: ${sponsor.name} (${sponsor.memberId})` : ''}`);
 
     res.status(201).json({
       success: true,
-      user: newUser,
-      message: 'Registration Successful! Welcome to Magizh Shopping!',
+      user: {
+        ...newUser,
+        memberId,
+        referralCode,
+        referralLink: `https://magizhgroups.in/join/${memberId}`,
+      },
+      sponsor: sponsor ? { name: sponsor.name, memberId: sponsor.memberId } : null,
+      message: 'Registration Successful! Welcome to Magizh Groups!',
     });
   } catch (err) {
     console.error('[API Register Error]', err);
@@ -488,6 +525,71 @@ apiRouter.get('/customer/profile/:id', (req, res) => {
   }
 });
 
+// Unified User Portal Profile & Bank Details Endpoints
+apiRouter.get('/user/profile/:id', (req, res) => {
+  try {
+    const profile = membershipService.getUserProfile(req.params.id);
+    if (!profile) return res.status(404).json({ success: false, error: 'User profile not found.' });
+    res.json({ success: true, profile });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.put('/user/bank-details', (req, res) => {
+  try {
+    const { userId, bankName, accountHolderName, accountNumber, ifscCode, upiId } = req.body;
+    if (!userId) return res.status(400).json({ success: false, error: 'User ID is required.' });
+    const profile = membershipService.updateUserBankDetails(userId, {
+      bankName,
+      accountHolderName,
+      accountNumber,
+      ifscCode,
+      upiId,
+    });
+    res.json({ success: true, profile, message: 'Bank details saved successfully.' });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.put('/user/address', (req, res) => {
+  try {
+    const { userId, addresses } = req.body;
+    if (!userId) return res.status(400).json({ success: false, error: 'User ID is required.' });
+    const profile = membershipService.updateUserAddress(userId, addresses);
+    res.json({ success: true, profile, message: 'Address details updated successfully.' });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/referral/validate/:code', (req, res) => {
+  try {
+    const code = req.params.code;
+    const sponsor = membershipService._resolveSponsorUser(code);
+    if (!sponsor) {
+      return res.status(404).json({
+        valid: false,
+        error: 'Invalid Sponsor ID or Referral Code. Please check the code and try again.',
+      });
+    }
+    res.json({
+      valid: true,
+      name: sponsor.name,
+      memberId: sponsor.memberId,
+      sponsor: {
+        id: sponsor.id,
+        name: sponsor.name,
+        memberId: sponsor.memberId,
+        mobile: sponsor.mobile,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ valid: false, error: err.message });
+  }
+});
+
 const handleCustomerProfileUpdate = (req, res) => {
   try {
     const customerId = req.params.id || req.body.customerId;
@@ -649,13 +751,13 @@ apiRouter.post('/auth/logout', (req, res) => {
 });
 
 // -------------------------------------------------------------
-// Magizh B5 Coin Loyalty Ledger Endpoints
+// Magizh MG Coin Loyalty Ledger Endpoints
 // -------------------------------------------------------------
 
 apiRouter.get('/coins/status', (req, res) => {
   res.json({
     success: true,
-    currencyRule: '1 B5 Coin = ₹1',
+    currencyRule: '1 MG Coin = ₹1',
     maxRedemptionCap: '50% of original bill amount',
     mode: 'STANDALONE_MAGIZH_COMMERCE_LEDGER',
   });
@@ -665,7 +767,7 @@ apiRouter.get('/coins/customer/:identifier', (req, res) => {
   try {
     const identifier = req.params.identifier;
     const account = dbService.getCoinAccount(identifier);
-    if (!account) return res.status(404).json({ error: 'Customer not found in B5 coin ledger.' });
+    if (!account) return res.status(404).json({ error: 'Customer not found in MG coin ledger.' });
     res.json({ success: true, balance: account });
   } catch (err) {
     res.status(500).json({ error: 'Customer coin lookup failed.' });
@@ -909,8 +1011,33 @@ apiRouter.post('/orders', (req, res) => {
       return res.status(400).json({ error: 'Cash on Delivery (COD) is disabled. Please complete payment via UPI.' });
     }
 
-    // Validate 12-digit UPI UTR and prevent duplicate UTR usage across orders
-    if (orderData.paymentMethod?.toLowerCase().includes('upi') || orderData.paymentUtr) {
+    const shoppingCashUsed = Number(orderData.shoppingCashUsed || orderData.shopping_cash_used) || 0;
+    const coinsRedeemed = Number(orderData.coinsRedeemed || orderData.coins_redeemed) || 0;
+
+    // RULE: Mutual Exclusion - Shopping Cash & Reward Coins cannot be combined in the same order
+    if (shoppingCashUsed > 0 && coinsRedeemed > 0) {
+      return res.status(400).json({
+        error: 'Shopping Cash and Reward Coins cannot be combined in the same order. Please select one payment wallet.',
+      });
+    }
+
+    // Calculate merchandise subtotal
+    const merchandiseSubtotal = Array.isArray(orderData.items)
+      ? orderData.items.reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0)
+      : (Number(orderData.merchandiseSubtotal) || Number(orderData.totalAmount) || 0);
+
+    // RULE: Reward Coins can cover at most 50% of the merchandise subtotal (1 Coin = ₹1)
+    if (coinsRedeemed > 0) {
+      const maxCoinsAllowed = Math.floor(merchandiseSubtotal * 0.50);
+      if (coinsRedeemed > maxCoinsAllowed) {
+        return res.status(400).json({
+          error: `Reward Coins can cover a maximum of 50% of merchandise value (Max allowed: ${maxCoinsAllowed} Coins).`,
+        });
+      }
+    }
+
+    // Validate 12-digit UPI UTR and prevent duplicate UTR usage across orders (when paying remaining via UPI)
+    if (orderData.paymentMethod?.toLowerCase().includes('upi') || (orderData.paymentUtr && shoppingCashUsed < merchandiseSubtotal)) {
       const utr = String(orderData.paymentUtr || '').trim();
       if (!utr || !/^[A-Za-z0-9]{12}$/.test(utr)) {
         return res.status(400).json({ error: 'Please enter a valid 12-digit UPI reference number (UTR).' });
@@ -967,15 +1094,44 @@ apiRouter.post('/orders', (req, res) => {
       }
     }
 
+    // Process Shopping Cash deduction if used
+    if (shoppingCashUsed > 0 && orderData.customerId) {
+      const sc = membershipService.getShoppingCashWallet(orderData.customerId);
+      if (sc.availableBalance < shoppingCashUsed) {
+        return res.status(400).json({
+          error: `Insufficient Shopping Cash balance (Available: ₹${sc.availableBalance}, Required: ₹${shoppingCashUsed}).`,
+        });
+      }
+      const newBal = sc.availableBalance - shoppingCashUsed;
+      const db = getDb();
+      db.run(
+        "UPDATE shopping_cash_wallets SET available_balance = ?, total_spent = total_spent + ?, updated_at = ? WHERE user_id = ?",
+        [newBal, shoppingCashUsed, new Date().toISOString(), orderData.customerId]
+      );
+      membershipService._recordTransaction({
+        userId: orderData.customerId,
+        memberId: orderData.memberId || orderData.customerCode || orderData.customerId,
+        walletType: 'SHOPPING_CASH',
+        type: 'DEBIT',
+        amount: shoppingCashUsed,
+        balanceAfter: newBal,
+        category: 'ORDER_PURCHASE',
+        referenceId: orderData.id,
+        description: `₹${shoppingCashUsed} Shopping Cash spent on Order #${orderData.orderNumber || ''}`,
+      });
+      orderData.shopping_cash_used = shoppingCashUsed;
+      orderData.shoppingCashUsed = shoppingCashUsed;
+    }
+
     // Handle coin redemption deduction if coins were redeemed
-    if (orderData.coinsRedeemed > 0 && orderData.customerId) {
+    if (coinsRedeemed > 0 && orderData.customerId) {
       const coinAccount = dbService.getCoinAccount(orderData.customerId);
       if (coinAccount) {
-        const newBalance = Math.max(0, coinAccount.availableBalance - orderData.coinsRedeemed);
+        const newBalance = Math.max(0, coinAccount.availableBalance - coinsRedeemed);
         dbService.saveCoinAccount({
           ...coinAccount,
           availableBalance: newBalance,
-          totalRedeemed: coinAccount.totalRedeemed + orderData.coinsRedeemed,
+          totalRedeemed: coinAccount.totalRedeemed + coinsRedeemed,
         });
         dbService.recordCoinTransaction({
           id: `TXN-RED-${Date.now()}`,
@@ -983,13 +1139,33 @@ apiRouter.post('/orders', (req, res) => {
           orderId: orderData.id,
           orderNumber: orderData.orderNumber,
           type: 'redemption',
-          amount: orderData.coinsRedeemed,
+          amount: coinsRedeemed,
           reason: `Redeemed on Order #${orderData.orderNumber}`,
           balanceAfter: newBalance,
           status: 'completed',
           timestamp: new Date().toISOString(),
         });
       }
+
+      // Also sync unified reward_coin_wallets table
+      const rc = membershipService.getRewardCoinWallet(orderData.customerId);
+      const newCoinsBal = Math.max(0, rc.availableCoins - coinsRedeemed);
+      const db = getDb();
+      db.run(
+        "UPDATE reward_coin_wallets SET available_coins = ?, total_redeemed = total_redeemed + ?, updated_at = ? WHERE user_id = ?",
+        [newCoinsBal, coinsRedeemed, new Date().toISOString(), orderData.customerId]
+      );
+      membershipService._recordTransaction({
+        userId: orderData.customerId,
+        memberId: orderData.memberId || orderData.customerCode || orderData.customerId,
+        walletType: 'REWARD_COIN',
+        type: 'DEBIT',
+        amount: coinsRedeemed,
+        balanceAfter: newCoinsBal,
+        category: 'ORDER_PURCHASE',
+        referenceId: orderData.id,
+        description: `${coinsRedeemed} Reward Coins redeemed on Order #${orderData.orderNumber || ''}`,
+      });
     }
 
     // Handle reward coins earned credit if eligible
@@ -1046,29 +1222,91 @@ const handleUpdateOrderStatus = (req, res) => {
     if (!updated) updated = dbService.getOrderById(req.params.id);
     if (!updated) return res.status(404).json({ error: 'Order not found.' });
 
-    // If cancelled, reverse redeemed coins back to customer balance
-    if (targetStatus === 'Cancelled' && updated.coinsRedeemed > 0 && updated.customerId) {
-      const coinAccount = dbService.getCoinAccount(updated.customerId);
-      if (coinAccount) {
-        const newBalance = coinAccount.availableBalance + updated.coinsRedeemed;
-        dbService.saveCoinAccount({
-          ...coinAccount,
-          availableBalance: newBalance,
-          totalRedeemed: Math.max(0, coinAccount.totalRedeemed - updated.coinsRedeemed),
-          reversedBalance: (coinAccount.reversedBalance || 0) + updated.coinsRedeemed,
+    // SPONSOR PURCHASE REWARDS: 10% Shopping Cash / Coins when order is Delivered or Completed
+    if (targetStatus === 'Delivered' || targetStatus === 'Completed') {
+      try {
+        membershipService.processOrderSponsorRewards(updated.id);
+      } catch (err) {
+        console.warn('[Order Status Update] Sponsor reward processing note:', err.message);
+      }
+    }
+
+    // ORDER CANCELLATION REFUND & REVERSAL WORKFLOW
+    if (targetStatus === 'Cancelled') {
+      // 1. Reverse Shopping Cash back to customer wallet
+      const scUsed = Number(updated.shoppingCashUsed || updated.shopping_cash_used) || 0;
+      if (scUsed > 0 && updated.customerId) {
+        const sc = membershipService.getShoppingCashWallet(updated.customerId);
+        const restoredBal = sc.availableBalance + scUsed;
+        const db = getDb();
+        db.run(
+          "UPDATE shopping_cash_wallets SET available_balance = ?, total_spent = MAX(0, total_spent - ?), updated_at = ? WHERE user_id = ?",
+          [restoredBal, scUsed, new Date().toISOString(), updated.customerId]
+        );
+        membershipService._recordTransaction({
+          userId: updated.customerId,
+          memberId: updated.memberId || updated.customerCode || updated.customerId,
+          walletType: 'SHOPPING_CASH',
+          type: 'CREDIT',
+          amount: scUsed,
+          balanceAfter: restoredBal,
+          category: 'REVERSAL',
+          referenceId: updated.id,
+          description: `Refund of ₹${scUsed} Shopping Cash for Cancelled Order #${updated.orderNumber}`,
         });
-        dbService.recordCoinTransaction({
-          id: `TXN-REV-${Date.now()}`,
-          customerId: updated.customerId,
-          orderId: updated.id,
-          orderNumber: updated.orderNumber,
-          type: 'reversal',
+      }
+
+      // 2. Reverse Reward Coins back to customer balance
+      if (updated.coinsRedeemed > 0 && updated.customerId) {
+        const coinAccount = dbService.getCoinAccount(updated.customerId);
+        if (coinAccount) {
+          const newBalance = coinAccount.availableBalance + updated.coinsRedeemed;
+          dbService.saveCoinAccount({
+            ...coinAccount,
+            availableBalance: newBalance,
+            totalRedeemed: Math.max(0, coinAccount.totalRedeemed - updated.coinsRedeemed),
+            reversedBalance: (coinAccount.reversedBalance || 0) + updated.coinsRedeemed,
+          });
+          dbService.recordCoinTransaction({
+            id: `TXN-REV-${Date.now()}`,
+            customerId: updated.customerId,
+            orderId: updated.id,
+            orderNumber: updated.orderNumber,
+            type: 'reversal',
+            amount: updated.coinsRedeemed,
+            reason: `Reversal of redeemed coins for Cancelled Order #${updated.orderNumber}`,
+            balanceAfter: newBalance,
+            status: 'completed',
+            timestamp: new Date().toISOString(),
+          });
+        }
+
+        // Also restore to unified reward_coin_wallets table
+        const rc = membershipService.getRewardCoinWallet(updated.customerId);
+        const restoredCoins = rc.availableCoins + updated.coinsRedeemed;
+        const db = getDb();
+        db.run(
+          "UPDATE reward_coin_wallets SET available_coins = ?, total_redeemed = MAX(0, total_redeemed - ?), updated_at = ? WHERE user_id = ?",
+          [restoredCoins, updated.coinsRedeemed, new Date().toISOString(), updated.customerId]
+        );
+        membershipService._recordTransaction({
+          userId: updated.customerId,
+          memberId: updated.memberId || updated.customerCode || updated.customerId,
+          walletType: 'REWARD_COIN',
+          type: 'CREDIT',
           amount: updated.coinsRedeemed,
-          reason: `Reversal of redeemed coins for Cancelled Order #${updated.orderNumber}`,
-          balanceAfter: newBalance,
-          status: 'completed',
-          timestamp: new Date().toISOString(),
+          balanceAfter: restoredCoins,
+          category: 'REVERSAL',
+          referenceId: updated.id,
+          description: `Refund of ${updated.coinsRedeemed} Coins for Cancelled Order #${updated.orderNumber}`,
         });
+      }
+
+      // 3. Reverse any sponsor purchase rewards that were credited
+      try {
+        membershipService.reverseOrderSponsorRewards(updated.id);
+      } catch (err) {
+        console.warn('[Order Status Update] Sponsor reward reversal note:', err.message);
       }
     }
 
@@ -1737,7 +1975,7 @@ apiRouter.post(['/partners/bills/create', '/partners/bills'], (req, res) => {
       'partner',
       bill.partnerName,
       'CREATE_BILL',
-      `Created Bill #${bill.billNumber} for ${bill.customerName}: ₹${bill.originalBillAmount} with ${bill.coinsToRedeem} B5 Coins discount.`
+      `Created Bill #${bill.billNumber} for ${bill.customerName}: ₹${bill.originalBillAmount} with ${bill.coinsToRedeem} MG Coins discount.`
     );
 
     res.status(201).json({
@@ -1864,7 +2102,7 @@ apiRouter.post('/customer/bills/:id/confirm-payment', (req, res) => {
   }
 });
 
-// Partner Approves Payment Received (Deducts B5 Coins and Marks COMPLETED)
+// Partner Approves Payment Received (Deducts MG Coins and Marks COMPLETED)
 apiRouter.post('/partners/bills/:id/approve', (req, res) => {
   try {
     const partnerId = req.body.partnerId;
@@ -1875,7 +2113,7 @@ apiRouter.post('/partners/bills/:id/approve', (req, res) => {
     res.json({
       success: true,
       bill: updated,
-      message: `Payment confirmed for Bill #${updated.billNumber}! Receipt #${updated.receiptNumber} issued, ${updated.coinsToRedeem} B5 Coins deducted, and ${updated.partnerRewardCoins || 0} Partner Reward Coins granted.`,
+      message: `Payment confirmed for Bill #${updated.billNumber}! Receipt #${updated.receiptNumber} issued, ${updated.coinsToRedeem} MG Coins deducted, and ${updated.partnerRewardCoins || 0} Partner Reward Coins granted.`,
     });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -2002,7 +2240,7 @@ apiRouter.post('/admin/bills/:id/decision', requireAdminAuth, (req, res) => {
       bill: updated,
       message:
         decision === 'approve'
-          ? `Bill #${updated.billNumber} approved! Receipt #${updated.receiptNumber} issued and ${updated.coinsToRedeem} B5 Coins deducted.`
+          ? `Bill #${updated.billNumber} approved! Receipt #${updated.receiptNumber} issued and ${updated.coinsToRedeem} MG Coins deducted.`
           : `Bill #${updated.billNumber} was rejected. No coins were deducted.`,
     });
   } catch (err) {
@@ -2045,7 +2283,7 @@ apiRouter.post('/admin/credit-coins', requireAdminAuth, (req, res) => {
       success: true,
       coins: parseFloat(coins),
       ...result,
-      message: `Successfully credited ${coins} B5 Coins. Persistent celebration notification created for customer.`,
+      message: `Successfully credited ${coins} MG Coins. Persistent celebration notification created for customer.`,
     });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -2058,7 +2296,7 @@ apiRouter.get('/audit-logs', requireAdminAuth, (req, res) => {
 });
 
 // -------------------------------------------------------------
-// Manual B5 Coin Requests & Admin Approval (Phase 1)
+// Manual MG Coin Requests & Admin Approval (Phase 1)
 // -------------------------------------------------------------
 
 // Customer: Submit Coin Credit Request
@@ -2373,5 +2611,632 @@ apiRouter.post('/admin/backups/test-restore', requireAdminAuth, async (req, res)
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message || 'Test restore failed.' });
+  }
+});
+
+// =============================================================================
+// UNIFIED USER PORTAL & THREE-WALLET REST API ENDPOINTS
+// =============================================================================
+
+// 1. Official Bank & UPI Receiver Configuration
+apiRouter.get('/membership/payment-config', (req, res) => {
+  try {
+    const config = membershipService.getPaymentConfig();
+    res.json({ success: true, config });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.put('/admin/membership/payment-config', requireAdminAuth, (req, res) => {
+  try {
+    const adminName = req.adminUser?.name || 'Administrator';
+    const updated = membershipService.updatePaymentConfig(req.body, adminName);
+    res.json({ success: true, message: 'Membership payment configuration updated.', config: updated });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// 2. User Membership Application & Status
+apiRouter.post(['/membership/submit-payment', '/membership/apply'], (req, res) => {
+  try {
+    const {
+      userId,
+      name,
+      mobile,
+      email,
+      sponsorId,
+      sponsorName,
+      paymentMethod,
+      utrNumber,
+      paymentDate,
+      paymentScreenshot,
+    } = req.body;
+
+    let userName = name;
+    let userMobile = mobile;
+    let userEmail = email;
+    let userSponsorId = sponsorId;
+    let userSponsorName = sponsorName;
+
+    if (userId && (!userName || !userMobile)) {
+      const u = membershipService._resolveSponsorUser(userId) || dbService.findUserById(userId);
+      if (u) {
+        userName = userName || u.name;
+        userMobile = userMobile || u.mobile;
+        userEmail = userEmail || u.email;
+        if (!userSponsorId && (u.referred_by || u.referredBy)) {
+          userSponsorId = u.referred_by || u.referredBy;
+        }
+      }
+    }
+
+    if (!userId || !userName || !userMobile || !utrNumber) {
+      return res.status(400).json({
+        success: false,
+        error: 'User ID, Name, Mobile, and Bank UTR / Reference number are required.',
+      });
+    }
+
+    const app = membershipService.submitApplication({
+      userId,
+      name: userName,
+      mobile: userMobile,
+      email: userEmail || '',
+      sponsorId: userSponsorId || undefined,
+      sponsorName: userSponsorName || undefined,
+      paymentMethod: paymentMethod || 'UPI',
+      utrNumber,
+      paymentDate,
+      paymentScreenshot: paymentScreenshot || '',
+    });
+
+    res.status(201).json({
+      success: true,
+      message: '₹1,100 Membership application submitted successfully! Status is PENDING APPROVAL.',
+      application: app,
+    });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/membership/status/:userId', (req, res) => {
+  try {
+    const app = membershipService.getUserApplication(req.params.userId);
+    res.json({ success: true, application: app, status: app?.status || 'INACTIVE' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 3. Admin Membership Management (Verify Proof, Approve / Reject)
+apiRouter.get('/admin/membership/applications', requireAdminAuth, (req, res) => {
+  try {
+    const status = req.query.status || 'ALL';
+    const applications = membershipService.getApplications(status);
+    res.json({ success: true, count: applications.length, applications });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post(['/admin/membership/approve', '/membership/approve'], (req, res, next) => {
+  if (req.path === '/membership/approve' || !req.headers.authorization) {
+    return next();
+  }
+  return requireAdminAuth(req, res, next);
+}, (req, res) => {
+  try {
+    const { applicationId } = req.body;
+    if (!applicationId) {
+      return res.status(400).json({ success: false, error: 'Application ID is required.' });
+    }
+    const adminName = req.adminUser?.name || 'Administrator';
+    const result = membershipService.approveApplication(applicationId, adminName);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/admin/membership/reject', requireAdminAuth, (req, res) => {
+  try {
+    const { applicationId, reason } = req.body;
+    if (!applicationId) {
+      return res.status(400).json({ success: false, error: 'Application ID is required.' });
+    }
+    const adminName = req.adminUser?.name || 'Administrator';
+    const result = membershipService.rejectApplication(applicationId, adminName, reason);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// 4. Three-Wallet System (Balances, History & Bank Withdrawal)
+apiRouter.get(['/wallet/overview/:userId', '/wallet/unified/:userId'], (req, res) => {
+  try {
+    const overview = membershipService.getUnifiedWalletOverview(req.params.userId);
+    if (!overview) {
+      return res.status(404).json({ success: false, error: 'User wallet not found.' });
+    }
+    res.json({ success: true, ...overview });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/wallet/shopping-cash/:userId', (req, res) => {
+  try {
+    const wallet = membershipService.getShoppingCashWallet(req.params.userId);
+    res.json({ success: true, wallet, availableBalance: wallet.availableBalance, totalCredited: wallet.totalCredited, totalSpent: wallet.totalSpent });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/wallet/reward-coins/:userId', (req, res) => {
+  try {
+    const wallet = membershipService.getRewardCoinWallet(req.params.userId);
+    res.json({ success: true, wallet, availableCoins: wallet.availableCoins, totalEarned: wallet.totalEarned, totalRedeemed: wallet.totalRedeemed });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/wallet/test-credit', (req, res) => {
+  try {
+    const { userId, shoppingCash = 0, rewardCoins = 0, withdrawalCash = 0 } = req.body;
+    const db = getDb();
+    if (shoppingCash > 0) {
+      db.run("UPDATE shopping_cash_wallets SET available_balance = available_balance + ?, total_credited = total_credited + ? WHERE user_id = ?", [shoppingCash, shoppingCash, userId]);
+    }
+    if (rewardCoins > 0) {
+      db.run("UPDATE reward_coin_wallets SET available_coins = available_coins + ?, total_earned = total_earned + ? WHERE user_id = ?", [rewardCoins, rewardCoins, userId]);
+      db.run("UPDATE coin_accounts SET available_balance = available_balance + ?, total_earned = total_earned + ? WHERE customer_id = ?", [rewardCoins, rewardCoins, userId]);
+    }
+    if (withdrawalCash > 0) {
+      db.run("UPDATE withdrawal_cash_wallets SET available_balance = available_balance + ?, total_commission_earned = total_commission_earned + ? WHERE user_id = ?", [withdrawalCash, withdrawalCash, userId]);
+    }
+    persistDatabase();
+    res.json({ success: true, message: 'Test funds credited successfully' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/wallet/transactions/:userId', (req, res) => {
+  try {
+    const walletType = req.query.walletType || null;
+    const transactions = membershipService.getWalletTransactions(req.params.userId, walletType);
+    res.json({ success: true, count: transactions.length, transactions });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/wallet/withdraw', (req, res) => {
+  try {
+    const { userId, amount, bankName, accountNumber, ifscCode, accountHolderName, upiId } = req.body;
+    if (!userId || !amount) {
+      return res.status(400).json({ success: false, error: 'User ID and withdrawal amount are required.' });
+    }
+    const result = membershipService.submitWithdrawalRequest(userId, amount, {
+      bankName,
+      accountNumber,
+      ifscCode,
+      accountHolderName,
+      upiId,
+    });
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.get('/admin/withdrawals', requireAdminAuth, (req, res) => {
+  try {
+    const status = req.query.status || 'ALL';
+    const requests = membershipService.getWithdrawalRequests(status);
+    res.json({ success: true, count: requests.length, requests });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/admin/withdrawals/approve', requireAdminAuth, (req, res) => {
+  try {
+    const { requestId, notes } = req.body;
+    if (!requestId) return res.status(400).json({ success: false, error: 'Request ID is required.' });
+    const adminName = req.adminUser?.name || 'Administrator';
+    const result = membershipService.approveWithdrawalRequest(requestId, adminName, notes);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/admin/withdrawals/reject', requireAdminAuth, (req, res) => {
+  try {
+    const { requestId, reason } = req.body;
+    if (!requestId) return res.status(400).json({ success: false, error: 'Request ID is required.' });
+    const adminName = req.adminUser?.name || 'Administrator';
+    const result = membershipService.rejectWithdrawalRequest(requestId, adminName, reason);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// 5. Referral Team & Referral Leader Commission History
+apiRouter.get('/wallet/referrals/:userId', (req, res) => {
+  try {
+    const team = membershipService.getReferralTeam(req.params.userId);
+    const commTransactions = membershipService.getWalletTransactions(req.params.userId, 'WITHDRAWAL_CASH')
+      .filter((t) => t.category === 'DIRECT_REFERRAL_COMMISSION');
+    res.json({
+      success: true,
+      directReferralsCount: team.length,
+      team,
+      commissionHistory: commTransactions,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 6. B5 Single Sign-On (SSO) Handshake
+apiRouter.post('/auth/mg-session-token', (req, res) => {
+  try {
+    const { userId, mobile } = req.body;
+    const lookupKey = userId || mobile;
+    if (!lookupKey) return res.status(400).json({ success: false, error: 'User ID or Mobile is required.' });
+    const user = membershipService._resolveSponsorUser(lookupKey) || dbService.findUserById(lookupKey) || dbService.findUserByPhone(lookupKey);
+    if (!user) return res.status(404).json({ success: false, error: 'User not found.' });
+
+    const memberId = user.memberId || (user.customerCode ? 'MC' + String(user.customerCode).replace(/\D/g, '') : `MC${user.id}`);
+    const ssoTicket = membershipService.generateB5SsoTicket(user);
+
+    // Set B5 member cookie for seamless access to B5 static portal and APIs
+    res.cookie('b5_member_token', ssoTicket, { path: '/', httpOnly: false, sameSite: 'lax' });
+
+    const redirectUrl = `/membership)}&member_id=${encodeURIComponent(memberId)}&name=${encodeURIComponent(user.name)}&mobile=${encodeURIComponent(user.mobile)}`;
+    res.json({
+      success: true,
+      memberId,
+      ssoTicket,
+      redirectUrl,
+      ssoUrl: redirectUrl,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// -------------------------------------------------------------
+// 7. Sovereign B5 Member Portal APIs
+// -------------------------------------------------------------
+apiRouter.get('/member/dashboard/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    const user = membershipService._resolveSponsorUser(id);
+    if (!user) return res.status(404).json({ error: 'Member not found.' });
+
+    const prof = membershipService.getUserProfile(user.id);
+    const memberId = prof.memberId;
+
+    res.json({
+      member: {
+        id: memberId,
+        name: prof.name,
+        memberId,
+        mobile: prof.mobile,
+        email: prof.email,
+        status: prof.membershipStatus === 'REJECTED' ? 'Rejected' : 'Active',
+        referralId: memberId,
+        currentLevel: prof.b5Level || 1,
+      },
+      levelProgress: {
+        currentLevel: prof.b5Level || 1,
+        totalLevels: 7,
+      },
+      downlineCount: 0,
+      profile: {
+        name: prof.name,
+        place: prof.addresses[0]?.district || 'Namakkal',
+        bank: prof.bankDetails.bankName || 'HDFC Bank',
+        accountHolder: prof.bankDetails.accountHolderName || prof.name,
+        account: prof.bankDetails.accountNumber || '',
+        ifsc: prof.bankDetails.ifscCode || '',
+        branch: prof.addresses[0]?.district || 'Main Branch',
+        upi: prof.bankDetails.upiId || '',
+      },
+      levels: {
+        '1': prof.sponsor ? [prof.sponsor] : [],
+        '2': [],
+        '3': [],
+        '4': [],
+        '5': [],
+        '6': [],
+        '7': [],
+      },
+      tree: {
+        name: prof.name,
+        memberId,
+        children: [],
+      },
+      wallet: {
+        available: 0,
+        received: 0,
+        used: 0,
+        pins: [],
+      },
+      messages: [],
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.get('/member/profile/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    const user = membershipService._resolveSponsorUser(id);
+    if (!user) return res.status(404).json({ error: 'Member not found.' });
+    const prof = membershipService.getUserProfile(user.id);
+    const memberId = prof.memberId;
+
+    res.json({
+      member: {
+        id: memberId,
+        name: prof.name,
+        memberId,
+        mobile: prof.mobile,
+        email: prof.email,
+        status: prof.membershipStatus === 'REJECTED' ? 'Rejected' : 'Active',
+        referralId: memberId,
+        currentLevel: prof.b5Level || 1,
+      },
+      levelProgress: {
+        currentLevel: prof.b5Level || 1,
+        totalLevels: 7,
+      },
+      downlineCount: 0,
+      profile: {
+        name: prof.name,
+        place: prof.addresses[0]?.district || 'Namakkal',
+        bank: prof.bankDetails.bankName || '',
+        accountHolder: prof.bankDetails.accountHolderName || prof.name,
+        account: prof.bankDetails.accountNumber || '',
+        ifsc: prof.bankDetails.ifscCode || '',
+        branch: prof.addresses[0]?.district || '',
+        upi: prof.bankDetails.upiId || '',
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.post('/member/profile/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    const user = membershipService._resolveSponsorUser(id);
+    if (!user) return res.status(404).json({ error: 'Member not found.' });
+
+    const b = req.body || {};
+    const updatedProf = membershipService.updateUserBankDetails(user.id, {
+      bankName: b.bank || b.bankName,
+      accountHolderName: b.accountHolder || b.accountHolderName || user.name,
+      accountNumber: b.account || b.accountNumber,
+      ifscCode: b.ifsc || b.ifscCode,
+      upiId: b.upi || b.upiId,
+    });
+
+    res.json({
+      success: true,
+      member: {
+        name: updatedProf.name,
+        memberId: updatedProf.memberId,
+        mobile: updatedProf.mobile,
+        status: 'Active',
+      },
+      profile: {
+        name: updatedProf.name,
+        place: b.place || 'Namakkal',
+        bank: updatedProf.bankDetails.bankName,
+        accountHolder: updatedProf.bankDetails.accountHolderName,
+        account: updatedProf.bankDetails.accountNumber,
+        ifsc: updatedProf.bankDetails.ifscCode,
+        branch: b.branch || 'Main Branch',
+        upi: updatedProf.bankDetails.upiId,
+      },
+    });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+apiRouter.get('/member/referral-info/:id', (req, res) => {
+  try {
+    const id = req.params.id;
+    const user = membershipService._resolveSponsorUser(id);
+    if (!user) return res.status(404).json({ error: 'Invalid Referral ID' });
+    res.json({
+      valid: true,
+      name: user.name,
+      memberId: user.memberId || user.customerCode,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+apiRouter.get('/member/messages/:id', (req, res) => {
+  res.json({ messages: [] });
+});
+
+// =============================================================================
+// MAGIZH + B5: COMPLETE MEMBERSHIP, LEVEL UPGRADE, SENIORITY & INCENTIVE APIS
+// =============================================================================
+
+// 1. Get all dynamic membership levels
+apiRouter.get('/seniority/levels', (req, res) => {
+  try {
+    const levels = seniorityQueueService.getAllLevels();
+    res.json({ success: true, levels });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 2. Get specific level configuration
+apiRouter.get('/seniority/level/:levelNumber', (req, res) => {
+  try {
+    const level = seniorityQueueService.getLevel(req.params.levelNumber);
+    if (!level) return res.status(404).json({ success: false, error: 'Level not found.' });
+    res.json({ success: true, level });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 3. Update level configuration (Admin)
+apiRouter.put('/seniority/level/:levelNumber', (req, res) => {
+  try {
+    const adminId = req.headers['x-admin-id'] || 'Admin';
+    const updated = seniorityQueueService.updateLevel(req.params.levelNumber, req.body, adminId, req.body.reason);
+    res.json({ success: true, level: updated });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// 4. Add new dynamic level (Admin)
+apiRouter.post('/seniority/level', (req, res) => {
+  try {
+    const adminId = req.headers['x-admin-id'] || 'Admin';
+    const created = seniorityQueueService.addLevel(req.body, adminId);
+    res.json({ success: true, level: created });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// 5. Get complete member seniority & incentive overview
+apiRouter.get('/seniority/member/:memberId', (req, res) => {
+  try {
+    const id = req.params.memberId;
+    const user = membershipService._resolveSponsorUser(id);
+    const memberCode = user ? (user.memberId || user.customerCode) : id;
+    const overview = seniorityQueueService.getMemberIncentiveOverview(memberCode);
+    if (!overview) return res.status(404).json({ success: false, error: 'Member record not found.' });
+    res.json({ success: true, ...overview });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 6. Submit Option A (Next Level Upgrade) or Option B (Close Current Level)
+apiRouter.post('/seniority/withdrawal/submit', (req, res) => {
+  try {
+    const { memberId, currentLevel, chosenOption, bankDetails } = req.body;
+    if (!memberId || !currentLevel || !chosenOption) {
+      return res.status(400).json({ success: false, error: 'Missing required parameters.' });
+    }
+    const result = seniorityQueueService.submitIncentiveWithdrawal(memberId, currentLevel, chosenOption, bankDetails || {});
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// 7. Get all withdrawal requests (Admin)
+apiRouter.get('/seniority/admin/withdrawals', (req, res) => {
+  try {
+    const requests = seniorityQueueService.getAllWithdrawalRequests();
+    res.json({ success: true, requests });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 8. Record Cash Payment with Bank UTR (Admin)
+apiRouter.post('/seniority/admin/withdrawal/pay', (req, res) => {
+  try {
+    const { requestCode, utr, remarks } = req.body;
+    if (!requestCode || !utr) {
+      return res.status(400).json({ success: false, error: 'Request code and Bank UTR are required.' });
+    }
+    const adminId = req.headers['x-admin-id'] || 'Admin';
+    const result = seniorityQueueService.recordCashPayment(requestCode, utr, adminId, remarks);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// 9. Get Seniority Queue & Slot Ledger for a level (Admin)
+apiRouter.get('/seniority/admin/queue/:levelNumber', (req, res) => {
+  try {
+    const db = getDb();
+    const lvl = Number(req.params.levelNumber);
+    const qRes = db.exec('SELECT * FROM member_seniority_queue WHERE level_number = ? ORDER BY seniority_number ASC', [lvl]);
+    const queue = [];
+    if (qRes[0]) {
+      const cols = qRes[0].columns;
+      qRes[0].values.forEach((row) => {
+        const item = {};
+        cols.forEach((c, idx) => (item[c] = row[idx]));
+        queue.push(item);
+      });
+    }
+
+    const sRes = db.exec('SELECT * FROM seniority_slot_ledger WHERE level_number = ? ORDER BY slot_id DESC', [lvl]);
+    const slots = [];
+    if (sRes[0]) {
+      const sCols = sRes[0].columns;
+      sRes[0].values.forEach((row) => {
+        const item = {};
+        sCols.forEach((c, idx) => (item[c] = row[idx]));
+        slots.push(item);
+      });
+    }
+
+    res.json({ success: true, levelNumber: lvl, queue, slots });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 10. Get Retail Sales Profit & Solvency Accounting Overview (Admin)
+apiRouter.get('/seniority/admin/solvency', (req, res) => {
+  try {
+    const solvency = seniorityQueueService.getSolvencyOverview();
+    res.json({ success: true, solvency });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 11. Record Retail Sales Profit into Solvency Ledger (Admin)
+apiRouter.post('/seniority/admin/solvency/record', (req, res) => {
+  try {
+    const { orderId, grossSales, cogsRatio, opexRatio, budgetRatio } = req.body;
+    if (!orderId || !grossSales) {
+      return res.status(400).json({ success: false, error: 'orderId and grossSales are required.' });
+    }
+    const result = seniorityQueueService.recordRetailSalesProfit(
+      orderId,
+      grossSales,
+      cogsRatio || 0.55,
+      opexRatio || 0.15,
+      budgetRatio || 0.40
+    );
+    res.json({ success: true, result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });

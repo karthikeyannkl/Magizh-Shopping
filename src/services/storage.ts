@@ -1,4 +1,4 @@
-// Data Storage & Synchronization Service for Magizh + B5 Ecosystem
+// Data Storage & Synchronization Service for Magizh + MG Rewards Ecosystem
 import {
   User,
   Product,
@@ -182,7 +182,7 @@ const SEED_BANNERS: PromotionalBanner[] = [
   },
   {
     id: 'ban-2',
-    title: 'Festival Harvest Feast — 2x B5 Coins',
+    title: 'Festival Harvest Feast — 2x MG Coins',
     subtitle: 'Shop Traditional Foxtail, Kodo & Barnyard Millets with instant 50% Coin Redemption',
     imageUrl: 'https://images.unsplash.com/photo-1612927601601-6638404737ce?auto=format&fit=crop&w=1200&q=80',
     linkUrl: 'category:Traditional Millet Products',
@@ -193,7 +193,7 @@ const SEED_BANNERS: PromotionalBanner[] = [
   {
     id: 'ban-3',
     title: 'Partner Shops In-Store Pay',
-    subtitle: 'Visit any approved partner shop across Tamil Nadu and redeem up to 50% using your B5 Coins',
+    subtitle: 'Visit any approved partner shop across Tamil Nadu and redeem up to 50% using your MG Coins',
     imageUrl: 'https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=1200&q=80',
     linkUrl: 'partner-shops',
     tag: 'LOCAL PARTNERS',
@@ -202,7 +202,7 @@ const SEED_BANNERS: PromotionalBanner[] = [
   },
   {
     id: 'ban-4',
-    title: 'Special B5 Rewards & Double Bonus Coins',
+    title: 'Special MG Rewards & Double Bonus Coins',
     subtitle: 'Earn extra rewards on every purchase and share goodwill referral links with friends',
     imageUrl: 'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=1200&q=80',
     linkUrl: 'wallet',
@@ -1010,7 +1010,7 @@ export const StorageService = {
     return order;
   },
 
-  // B5 Coins
+  // MG Coins
   getCoinAccount(customerId: string): B5CoinAccount {
     if (!customerId) {
       return {
@@ -1290,7 +1290,7 @@ export const StorageService = {
   ): PartnerLocalTransaction {
     const partner = this.getPartners().find((p) => p.id === partnerId);
     if (!partner || partner.status !== 'approved') {
-      throw new Error('Selected partner shop is not currently approved for B5 Coin redemption.');
+      throw new Error('Selected partner shop is not currently approved for MG Coin redemption.');
     }
 
     const coinAccount = this.getCoinAccount(customerId);
@@ -1302,7 +1302,7 @@ export const StorageService = {
     const effectiveCap = Math.min(systemMaxCap, partnerMaxCap);
 
     if (requestedCoins > effectiveCap) {
-      throw new Error(`Redemption exceeds cap. Maximum permitted is ${effectiveCap} B5 Coins (${partnerCapPercent}% cap).`);
+      throw new Error(`Redemption exceeds cap. Maximum permitted is ${effectiveCap} MG Coins (${partnerCapPercent}% cap).`);
     }
 
     if (requestedCoins > coinAccount.availableBalance) {
@@ -1492,7 +1492,7 @@ export const StorageService = {
         actorRole: 'admin',
         actorName: 'System Bootstrap',
         action: 'BOOTSTRAP',
-        details: 'Ecosystem initialized with 50% B5 Coin redemption ceiling rule',
+        details: 'Ecosystem initialized with 50% MG Coin redemption ceiling rule',
       },
     ]);
   },

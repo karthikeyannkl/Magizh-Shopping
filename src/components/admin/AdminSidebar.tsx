@@ -18,11 +18,15 @@ import {
   ChevronRight,
   ShieldAlert,
   Tag,
+  Crown,
+  TrendingUp,
 } from 'lucide-react';
 
 export type AdminTab =
   | 'dashboard'
   | 'orders'
+  | 'membership'
+  | 'leveltracking'
   | 'products'
   | 'categories'
   | 'gallery'
@@ -43,6 +47,7 @@ interface AdminSidebarProps {
   onCloseMobile: () => void;
   badges?: {
     newOrders?: number;
+    pendingMemberships?: number;
     pendingCoins?: number;
     pendingPartners?: number;
     pendingBills?: number;
@@ -72,6 +77,20 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
       icon: ShoppingBag,
       badge: badges.newOrders && badges.newOrders > 0 ? badges.newOrders : undefined,
       badgeColor: 'bg-red-500 text-white',
+    },
+    {
+      id: 'membership' as AdminTab,
+      label: 'MG Membership Management',
+      icon: Crown,
+      badge: badges.pendingMemberships && badges.pendingMemberships > 0 ? badges.pendingMemberships : 'MG System',
+      badgeColor: 'bg-amber-600 text-white',
+    },
+    {
+      id: 'leveltracking' as AdminTab,
+      label: 'MG Level & Seniority',
+      icon: TrendingUp,
+      badge: 'L1–L7',
+      badgeColor: 'bg-gradient-to-r from-amber-600 to-amber-500 text-white',
     },
     {
       id: 'products' as AdminTab,
@@ -107,7 +126,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     },
     {
       id: 'coins' as AdminTab,
-      label: 'B5 Coins & Ledger',
+      label: 'MG Coins & Ledger',
       icon: Coins,
       badge: badges.pendingCoins && badges.pendingCoins > 0 ? badges.pendingCoins : undefined,
       badgeColor: 'bg-amber-500 text-white',

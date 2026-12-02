@@ -50,7 +50,7 @@ export async function sendPasswordResetEmail(recipientEmail, otpCode, validityMi
           <div style="font-family: Arial, sans-serif; max-width: 540px; margin: 0 auto; background: #FDFBF7; border: 1px solid #E7DEC8; border-radius: 16px; overflow: hidden;">
             <div style="background: linear-gradient(135deg, #166534, #14532D); color: #FFFFFF; padding: 24px; text-align: center;">
               <h1 style="margin: 0; font-size: 24px; letter-spacing: -0.5px;">MAGIZH SHOPPING</h1>
-              <p style="margin: 4px 0 0 0; font-size: 12px; color: #DCFCE7;">B5 Coin Rewards & Natural Living</p>
+              <p style="margin: 4px 0 0 0; font-size: 12px; color: #DCFCE7;">MG Coin Rewards & Natural Living</p>
             </div>
             <div style="padding: 28px; color: #38220F;">
               <h2 style="margin-top: 0; font-size: 18px; color: #166534;">Password Reset Verification</h2>
@@ -70,7 +70,7 @@ export async function sendPasswordResetEmail(recipientEmail, otpCode, validityMi
               </p>
             </div>
             <div style="background: #FAF5EE; padding: 14px; text-align: center; font-size: 11px; color: #78350F; border-top: 1px solid #E7DEC8;">
-              &copy; 2026 Magizh Shopping &bull; Pure South Indian Heritage &bull; 1 B5 Coin = ₹1
+              &copy; 2026 Magizh Shopping &bull; Pure South Indian Heritage &bull; 1 MG Coin = ₹1
             </div>
           </div>
         `,

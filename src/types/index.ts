@@ -1,4 +1,4 @@
-// Core Domain Types for Magizh Shopping and B5 Coin Ecosystem
+// Core Domain Types for Magizh Shopping and MG Coin Ecosystem
 
 export type UserRole = 'customer' | 'partner' | 'sales' | 'admin';
 
@@ -30,6 +30,7 @@ export interface User {
   passwordHash?: string; // Hashed password
   role: UserRole;
   customerCode: string; // e.g. MAG-CUST-84920
+  memberId?: string; // e.g. MC63171
   referralCode: string; // e.g. MAG-REF-771
   referredBy?: string;
   addresses: Address[];
@@ -204,8 +205,8 @@ export interface Order {
   merchandiseSubtotal: number;
   couponCode?: string;
   couponDiscount: number;
-  eligibleMerchandiseAmount: number; // Amount eligible for B5 Coin redemption
-  coinsRedeemed: number; // 1 B5 Coin = ₹1 (Max 50% of eligible merchandise)
+  eligibleMerchandiseAmount: number; // Amount eligible for MG Coin redemption
+  coinsRedeemed: number; // 1 MG Coin = ₹1 (Max 50% of eligible merchandise)
   coinDiscountAmount: number; // Value in INR = coinsRedeemed
   deliveryCharge: number;
   taxAmount: number;
@@ -221,6 +222,8 @@ export interface Order {
   updatedAt: string;
   timeline: OrderTimeline[];
   productCoinRedemptions?: ProductCoinRedemption[];
+  shoppingCashUsed?: number;
+  sponsorRewardCredited?: boolean;
   partnerId?: string;
 }
 
@@ -248,7 +251,7 @@ export interface B5CoinAccount {
 }
 
 export interface CoinRuleConfig {
-  coinToInrRate: number; // 1 B5 Coin = ₹1
+  coinToInrRate: number; // 1 MG Coin = ₹1
   maxRedemptionCapPercentage: number; // Default 50%
   earningPercentage: number; // Default 5% or 10%
   minQualifyingOrderAmount: number; // Min amount to earn coins
@@ -445,4 +448,127 @@ export interface AuditLog {
   action: string;
   details: string;
   ipAddress?: string;
+}
+
+// Unified User Portal & Three-Wallet System Types
+export interface MembershipPaymentConfig {
+  accountHolderName: string;
+  bankName: string;
+  accountNumber: string;
+  ifscCode: string;
+  upiId: string;
+  qrCodeImage?: string;
+  qrCodeUrl?: string;
+  branch?: string;
+  joiningFee?: number;
+  directCommissionPercentage?: number;
+  shoppingCashSponsorPercentage?: number;
+  rewardCoinSponsorPercentage?: number;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface MembershipApplication {
+  id: string;
+  userId: string;
+  memberId: string;
+  name: string;
+  mobile: string;
+  email: string;
+  sponsorId?: string;
+  sponsorName?: string;
+  planName?: string;
+  joiningAmount?: number;
+  shoppingCashCredit?: number;
+  rewardCoinsCredit?: number;
+  membershipFee?: number;
+  amount?: number;
+  directCommissionAmount?: number;
+  paymentMethod?: string;
+  paymentMode?: string;
+  utrNumber?: string;
+  paymentDate?: string;
+  paymentScreenshot?: string;
+  paymentProofUrl?: string;
+  status: 'PENDING_APPROVAL' | 'ACTIVE' | 'REJECTED' | 'PENDING';
+  rejectionReason?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  b5Activated?: boolean;
+  commissionPaid?: boolean;
+  createdAt: string;
+}
+
+export interface ShoppingCashWallet {
+  availableBalance: number;
+  totalCredited: number;
+  totalSpent: number;
+}
+
+export interface RewardCoinWallet {
+  availableCoins: number;
+  totalEarned: number;
+  totalRedeemed: number;
+}
+
+export interface WithdrawalCashWallet {
+  availableBalance: number;
+  totalCommissionEarned: number;
+  totalWithdrawn: number;
+  pendingWithdrawal: number;
+  bankName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  accountHolderName?: string;
+  upiId?: string;
+}
+
+export interface UnifiedWalletTransaction {
+  id: string;
+  userId: string;
+  memberId: string;
+  walletType: 'SHOPPING_CASH' | 'REWARD_COIN' | 'WITHDRAWAL_CASH';
+  type: 'CREDIT' | 'DEBIT';
+  amount: number;
+  balanceAfter: number;
+  category: string;
+  referenceId?: string;
+  description: string;
+  createdAt: string;
+}
+
+export interface WithdrawalRequest {
+  id: string;
+  userId: string;
+  memberId: string;
+  amount: number;
+  bankName: string;
+  accountNumber: string;
+  ifscCode: string;
+  accountHolderName: string;
+  upiId?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  adminNotes?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  createdAt: string;
+}
+
+export interface UnifiedWalletOverview {
+  userId: string;
+  memberId: string;
+  name: string;
+  mobile: string;
+  email: string;
+  membershipStatus: string;
+  wallets: {
+    shoppingCash: ShoppingCashWallet;
+    rewardCoins: RewardCoinWallet;
+    withdrawalCash: WithdrawalCashWallet;
+  };
+  referralStats: {
+    directReferralsCount: number;
+    totalCommissionEarned: number;
+  };
+  membershipApplication?: MembershipApplication | null;
 }

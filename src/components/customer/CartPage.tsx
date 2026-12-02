@@ -360,7 +360,7 @@ export const CartPage: React.FC<CartPageProps> = ({
               )}
 
               <div className="flex justify-between text-gray-600">
-                <span>Eligible Merchandise for B5 Coins</span>
+                <span>Eligible Merchandise for MG Coins</span>
                 <span className="font-bold text-b5-800">₹{eligibleAmount}</span>
               </div>
 
@@ -384,7 +384,7 @@ export const CartPage: React.FC<CartPageProps> = ({
                 <div>
                   <span className="text-sm font-black text-darkbrown-900 block">Subtotal Payable</span>
                   <span className="text-[10px] text-b5-700 font-bold">
-                    B5 Coin redemption (up to 50%) applied at next step
+                    MG Coin redemption (up to 50%) applied at next step
                   </span>
                 </div>
                 <span className="text-lg font-black text-magizh-900">

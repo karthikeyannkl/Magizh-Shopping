@@ -277,7 +277,7 @@ export const PartnerAuthGuard: React.FC<PartnerAuthGuardProps> = ({
             Partner Shop Portal
           </h1>
           <p className="text-xs text-emerald-200 mt-1 max-w-sm mx-auto">
-            Authorized POS billing, in-store B5 Coin redemption, and franchise operations
+            Authorized POS billing, in-store MG Coin redemption, and franchise operations
           </p>
         </div>
 

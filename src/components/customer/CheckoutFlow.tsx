@@ -24,6 +24,8 @@ import {
   QrCode,
   ExternalLink,
   Copy,
+  AlertCircle,
+  Wallet,
 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
 import {
@@ -159,7 +161,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
   const deliveryCharge = eligibleAmount >= 500 || eligibleAmount === 0 ? 0 : 40;
   const taxAmount = 0; // Included in MRP
 
-  // B5 Coin Redemption Calculation (Product-Wise Configured Caps)
+  // MG Coin Redemption Calculation (Product-Wise Configured Caps)
   const allProducts = StorageService.getProducts(true);
   const { totalMaxCapAllowed, maxRedeemableCoins, breakdown } = calculateProductWiseMaxRedemption(
     cart,
@@ -191,26 +193,60 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
   const [pendingOrderRef, setPendingOrderRef] = useState('');
   const [upiUtrError, setUpiUtrError] = useState<string | null>(null);
 
+  // Shopping Cash Wallet State & Mutual Exclusion
+  const [shoppingCashWallet, setShoppingCashWallet] = useState<{ availableBalance: number }>({ availableBalance: 0 });
+  const [useShoppingCash, setUseShoppingCash] = useState(false);
+
+  useEffect(() => {
+    if (currentUser?.id) {
+      fetch(`/api/wallet/shopping-cash/${encodeURIComponent(currentUser.id)}`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.success && d.wallet) {
+            setShoppingCashWallet(d.wallet);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [currentUser?.id]);
+
   // Recalculate if values change
   useEffect(() => {
     if (coinsToRedeem < 0) {
       setRedemptionError('Redemption coins cannot be negative');
     } else if (coinsToRedeem > coinAccount.availableBalance) {
-      setRedemptionError(`Insufficient B5 Coins. You requested ${coinsToRedeem} but only have ${coinAccount.availableBalance} available.`);
+      setRedemptionError(`Insufficient MG Coins. You requested ${coinsToRedeem} but only have ${coinAccount.availableBalance} available.`);
     } else if (coinsToRedeem > maxCapAllowed) {
-      setRedemptionError(`Redemption exceeds the product-configured cap of ${maxCapAllowed} B5 Coins.`);
+      setRedemptionError(`Redemption exceeds the product-configured cap of ${maxCapAllowed} MG Coins.`);
     } else {
       setRedemptionError('');
     }
   }, [coinsToRedeem, coinAccount.availableBalance, maxCapAllowed]);
 
-  // Final Calculations
-  const coinDiscountAmount = Math.min(coinsToRedeem, maxRedeemableCoins);
+  // Final Calculations with Shopping Cash vs Reward Coins Isolation
+  const shoppingCashAvailable = shoppingCashWallet.availableBalance || 0;
+  const orderSubtotalWithDelivery = eligibleAmount + deliveryCharge;
+  const shoppingCashDeduction = useShoppingCash ? Math.min(shoppingCashAvailable, orderSubtotalWithDelivery) : 0;
+  const coinDiscountAmount = useShoppingCash ? 0 : Math.min(coinsToRedeem, maxRedeemableCoins);
   const allocatedProductRedemptions = allocateProductWiseRedemption(breakdown, coinDiscountAmount);
-  const finalPayableAmount = Math.max(0, eligibleAmount - coinDiscountAmount + deliveryCharge);
+  const finalPayableAmount = Math.max(0, orderSubtotalWithDelivery - coinDiscountAmount - shoppingCashDeduction);
   const estimatedRewardCoins = calculateRewardCoins(eligibleAmount, coinRules);
 
+  const handleToggleShoppingCash = (checked: boolean) => {
+    setUseShoppingCash(checked);
+    if (checked) {
+      // RULE: Mutual Exclusion - Shopping Cash & Reward Coins cannot be combined
+      setCoinsToRedeem(0);
+      if (shoppingCashAvailable >= orderSubtotalWithDelivery) {
+        setPaymentMethod('Shopping Cash' as PaymentMethod);
+      }
+    } else {
+      setPaymentMethod('UPI');
+    }
+  };
+
   const handleApplyMaxCoins = () => {
+    setUseShoppingCash(false);
     setCoinsToRedeem(maxRedeemableCoins);
   };
 
@@ -359,8 +395,9 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
         couponCode: coupon?.code,
         couponDiscount,
         eligibleMerchandiseAmount: eligibleAmount,
-        coinsRedeemed: coinsToRedeem,
-        coinDiscountAmount,
+        coinsRedeemed: useShoppingCash ? 0 : coinsToRedeem,
+        coinDiscountAmount: useShoppingCash ? 0 : coinDiscountAmount,
+        shoppingCashUsed: useShoppingCash ? shoppingCashDeduction : 0,
         deliveryCharge,
         taxAmount,
         finalPayableAmount,
@@ -401,7 +438,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
         orderNumber: newOrder.orderNumber,
         orderAmount: newOrder.finalPayableAmount,
         coinsUsed: newOrder.coinsRedeemed,
-        amountSaved: newOrder.coinDiscountAmount + newOrder.couponDiscount,
+        amountSaved: (newOrder.coinDiscountAmount || 0) + (newOrder.shoppingCashUsed || 0) + newOrder.couponDiscount,
       });
       setShowCelebrationModal(true);
       onOrderSuccess(newOrder);
@@ -420,7 +457,13 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
       return;
     }
 
-    if (paymentMethod === 'UPI') {
+    // Direct checkout with Shopping Cash if whole order is covered
+    if (useShoppingCash && finalPayableAmount === 0) {
+      executePlaceOrder('Shopping Cash' as PaymentMethod, '');
+      return;
+    }
+
+    if (paymentMethod === 'UPI' || finalPayableAmount > 0) {
       const orderRef = pendingOrderRef || `MAG-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
       setPendingOrderRef(orderRef);
       setShowUpiModal(true);
@@ -442,7 +485,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
             Login Required to Complete Order
           </h2>
           <p className="text-xs text-gray-600 leading-relaxed max-w-sm mx-auto">
-            Guest users can freely browse products and categories. Please log in or register with your mobile number to add your delivery address, redeem B5 Coins, and proceed with secure checkout.
+            Guest users can freely browse products and categories. Please log in or register with your mobile number to add your delivery address, redeem MG Coins, and proceed with secure checkout.
           </p>
         </div>
         <div className="pt-2 flex flex-col gap-2.5 max-w-xs mx-auto">
@@ -552,7 +595,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
             )}
             {confirmedOrder.coinsRedeemed > 0 && (
               <div className="flex justify-between text-b5-700 font-bold">
-                <span>B5 Coins Redeemed (1 Coin = ₹1)</span>
+                <span>MG Coins Redeemed (1 Coin = ₹1)</span>
                 <span>-₹{confirmedOrder.coinsRedeemed}</span>
               </div>
             )}
@@ -591,7 +634,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
             </div>
             <div className="text-xs">
               <span className="font-black text-b5-900 block">
-                +{confirmedOrder.rewardCoinsEarned} B5 Coins Pending!
+                +{confirmedOrder.rewardCoinsEarned} MG Coins Pending!
               </span>
               <span className="text-darkbrown-700">
                 Reward coins will be credited into your wallet as soon as the package is delivered.
@@ -632,7 +675,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
           <div className="h-0.5 w-8 bg-magizh-700" />
           <div className="flex items-center gap-1.5 text-magizh-800 font-extrabold">
             <span className="w-5 h-5 rounded-full bg-magizh-800 text-white flex items-center justify-center text-[10px]">2</span>
-            <span>Address & B5 Coins</span>
+            <span>Address & MG Coins</span>
           </div>
           <div className="h-0.5 w-8 bg-cream-300" />
           <div className="flex items-center gap-1.5 text-gray-400">
@@ -714,7 +757,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
             )}
           </div>
 
-          {/* Step 8: B5 COIN REDEMPTION ENGINE */}
+          {/* Step 8: MG coin REDEMPTION ENGINE */}
           <div className="bg-gradient-to-br from-b5-50 via-white to-amber-50 rounded-2xl border-2 border-b5-300 p-4 sm:p-5 shadow-soft space-y-4">
             <div className="flex items-center justify-between border-b border-b5-200 pb-2.5">
               <div className="flex items-center gap-2">
@@ -723,10 +766,10 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                 </div>
                 <div>
                   <h3 className="text-xs sm:text-sm font-extrabold text-b5-900 uppercase tracking-tight">
-                    Redeem B5 Coins
+                    Redeem MG Coins
                   </h3>
                   <span className="text-[11px] text-darkbrown-700 block">
-                    1 B5 Coin = ₹1 Redemption Discount
+                    1 MG Coin = ₹1 Redemption Discount
                   </span>
                 </div>
               </div>
@@ -744,7 +787,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
               <div className="flex justify-between items-center text-[11px] border-b border-cream-200 pb-1.5">
                 <span className="font-extrabold text-darkbrown-900">Product-Wise Redemption Limits</span>
                 <span className="text-[10px] bg-b5-100 text-b5-900 font-black px-2 py-0.5 rounded-full">
-                  1 B5 Coin = ₹1
+                  1 MG Coin = ₹1
                 </span>
               </div>
 
@@ -780,8 +823,15 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
               </div>
             </div>
 
-            {/* Slider & Input Controls */}
-            {maxRedeemableCoins > 0 ? (
+            {/* Slider & Input Controls with Wallet Isolation */}
+            {useShoppingCash ? (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-900 flex items-center gap-2 font-medium">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Shopping Cash is selected. Reward Coins are disabled on this order (Wallet Isolation).
+                </span>
+              </div>
+            ) : maxRedeemableCoins > 0 ? (
               <div className="space-y-3 pt-1">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-bold text-darkbrown-800">
@@ -796,6 +846,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                       value={coinsToRedeem}
                       onChange={(e) => {
                         const val = parseInt(e.target.value) || 0;
+                        setUseShoppingCash(false);
                         setCoinsToRedeem(Math.max(0, val));
                       }}
                       className="w-24 text-center font-mono font-bold text-sm py-1 border border-b5-300 rounded-lg focus:ring-2 focus:ring-b5-600 focus:outline-none"
@@ -808,7 +859,10 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                   min={0}
                   max={maxRedeemableCoins}
                   value={coinsToRedeem}
-                  onChange={(e) => setCoinsToRedeem(Number(e.target.value))}
+                  onChange={(e) => {
+                    setUseShoppingCash(false);
+                    setCoinsToRedeem(Number(e.target.value));
+                  }}
                   className="w-full accent-b5-600 cursor-pointer"
                 />
 
@@ -848,7 +902,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                 <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
                 <span>
                   {coinAccount.availableBalance === 0
-                    ? 'You currently have 0 B5 Coins. Place this order to start earning reward coins!'
+                    ? 'You currently have 0 MG Coins. Place this order to start earning reward coins!'
                     : 'Eligible merchandise subtotal is ₹0.'}
                 </span>
               </div>
@@ -870,22 +924,73 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
             </div>
 
             <div className="grid grid-cols-1 gap-2.5">
+              {/* Shopping Cash Option */}
               <label
-                className="flex items-center justify-between p-3.5 rounded-xl border border-magizh-700 bg-magizh-50 ring-2 ring-magizh-600/30 font-bold cursor-pointer"
+                onClick={() => handleToggleShoppingCash(!useShoppingCash)}
+                className={`flex items-center justify-between p-3.5 rounded-xl border transition-all cursor-pointer ${
+                  useShoppingCash
+                    ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/30'
+                    : 'border-cream-300 bg-white hover:bg-cream-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={useShoppingCash}
+                    onChange={(e) => handleToggleShoppingCash(e.target.checked)}
+                    className="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500"
+                  />
+                  <Wallet className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <div>
+                    <span className="text-xs font-bold text-darkbrown-900 block">
+                      Pay with Shopping Cash Wallet
+                    </span>
+                    <span className="text-[11px] text-gray-500">
+                      Available: <strong className="text-emerald-700">₹{shoppingCashAvailable}</strong>
+                    </span>
+                  </div>
+                </div>
+                {shoppingCashDeduction > 0 && (
+                  <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full">
+                    -₹{shoppingCashDeduction}
+                  </span>
+                )}
+              </label>
+
+              {useShoppingCash && (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>
+                    <strong>Wallet Isolation Active:</strong> Shopping Cash and Reward Coins cannot be combined in the same order.
+                  </span>
+                </div>
+              )}
+
+              {/* UPI Option */}
+              <label
+                className={`flex items-center justify-between p-3.5 rounded-xl border font-bold cursor-pointer ${
+                  !useShoppingCash || finalPayableAmount > 0
+                    ? 'border-magizh-700 bg-magizh-50 ring-2 ring-magizh-600/30'
+                    : 'border-cream-200 bg-cream-50/50 opacity-60'
+                }`}
               >
                 <div className="flex items-center gap-2.5">
                   <input
                     type="radio"
                     name="paymentMethod"
-                    checked={true}
+                    checked={!useShoppingCash || finalPayableAmount > 0}
                     readOnly
                     className="text-magizh-700 focus:ring-magizh-600"
                   />
                   <Smartphone className="w-4 h-4 text-magizh-800 shrink-0" />
-                  <span className="text-xs text-darkbrown-900">UPI (Google Pay / PhonePe / Paytm / BHIM / QR)</span>
+                  <span className="text-xs text-darkbrown-900">
+                    {useShoppingCash && shoppingCashDeduction > 0
+                      ? `UPI for Remaining Balance (₹${finalPayableAmount})`
+                      : 'UPI (Google Pay / PhonePe / Paytm / BHIM / QR)'}
+                  </span>
                 </div>
                 <span className="text-[10px] text-emerald-800 bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 rounded-full font-bold">
-                  UPI Exclusive
+                  {useShoppingCash && finalPayableAmount === 0 ? 'Fully Covered' : 'UPI Instant'}
                 </span>
               </label>
             </div>
@@ -944,7 +1049,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
               {coinsToRedeem > 0 && (
                 <div className="space-y-1">
                   <div className="flex justify-between text-b5-700 font-black">
-                    <span>B5 Coins Redeemed</span>
+                    <span>MG Coins Redeemed</span>
                     <span>-₹{coinDiscountAmount}</span>
                   </div>
                   {allocatedProductRedemptions.some((a) => a.coinsAllocated > 0) && (
@@ -960,6 +1065,13 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                       ))}
                     </div>
                   )}
+                </div>
+              )}
+
+              {shoppingCashDeduction > 0 && (
+                <div className="flex justify-between text-emerald-700 font-black">
+                  <span>Shopping Cash Applied</span>
+                  <span>-₹{shoppingCashDeduction}</span>
                 </div>
               )}
 
@@ -988,7 +1100,7 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
             <div className="bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 rounded-xl p-2.5 text-xs flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-b5-600 shrink-0" />
               <div className="text-[11px] leading-tight">
-                <span className="font-bold text-b5-900">+{estimatedRewardCoins} B5 Coins</span> will be credited after order delivery.
+                <span className="font-bold text-b5-900">+{estimatedRewardCoins} MG Coins</span> will be credited after order delivery.
               </div>
             </div>
 

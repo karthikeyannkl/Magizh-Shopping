@@ -1,20 +1,20 @@
-// Core B5 Coin Rewards Engine & Verification Rules
+// Core MG Coin Rewards Engine & Verification Rules
 import { B5CoinAccount, B5Transaction, CoinRuleConfig, Order, OrderStatus, Product, ProductCoinRedemption } from '../types';
 
 export const DEFAULT_COIN_RULES: CoinRuleConfig = {
-  coinToInrRate: 1, // 1 B5 Coin = ₹1
+  coinToInrRate: 1, // 1 MG Coin = ₹1
   maxRedemptionCapPercentage: 50, // 50% maximum coin redemption rule
   earningPercentage: 5, // 5% coin back on eligible merchandise
   minQualifyingOrderAmount: 200, // Min ₹200 to earn coins
   maxRewardPerOrder: 500, // Maximum 500 coins earned per order
   expiryDays: 365,
-  referralRewardCoins: 50, // 50 B5 Coins for qualified referral
+  referralRewardCoins: 50, // 50 MG Coins for qualified referral
   enablePartnerBonus: true,
 };
 
 /**
  * Calculates the maximum allowable coin redemption for a given eligible merchandise amount.
- * RULE: A customer can use B5 Coins to pay for a maximum of 50% (or configured cap %) of the eligible merchandise subtotal.
+ * RULE: A customer can use MG Coins to pay for a maximum of 50% (or configured cap %) of the eligible merchandise subtotal.
  * Must NOT exceed available coin balance.
  */
 export function calculateMaxRedemption(
@@ -69,7 +69,7 @@ export function validateCoinRedemption(
   if (requestedCoins > availableCoins) {
     return {
       valid: false,
-      error: `Insufficient B5 Coins. You requested ${requestedCoins} but only have ${availableCoins} available.`,
+      error: `Insufficient MG Coins. You requested ${requestedCoins} but only have ${availableCoins} available.`,
       approvedCoins: 0,
     };
   }
@@ -79,7 +79,7 @@ export function validateCoinRedemption(
   if (requestedCoins > maxCapAllowed) {
     return {
       valid: false,
-      error: `Redemption exceeds the ${capPercentage}% cap. For an eligible amount of ₹${eligibleMerchandiseAmount}, maximum allowable redemption is ${maxCapAllowed} B5 Coins.`,
+      error: `Redemption exceeds the ${capPercentage}% cap. For an eligible amount of ₹${eligibleMerchandiseAmount}, maximum allowable redemption is ${maxCapAllowed} MG Coins.`,
       approvedCoins: maxCapAllowed,
     };
   }
@@ -202,7 +202,7 @@ export function processOrderCancellationReversal(
       orderNumber: order.orderNumber,
       type: 'reversal',
       amount: order.coinsRedeemed,
-      reason: `Refund: Order #${order.orderNumber} cancelled. Restored ${order.coinsRedeemed} B5 Coins.`,
+      reason: `Refund: Order #${order.orderNumber} cancelled. Restored ${order.coinsRedeemed} MG Coins.`,
       timestamp: new Date().toISOString(),
       balanceAfter: restoredBalance,
       status: 'completed',
@@ -300,7 +300,7 @@ export function creditOrderCompletionReward(
     orderNumber: order.orderNumber,
     type: 'credit',
     amount: coinsToCredit,
-    reason: `Reward: Completed purchase #${order.orderNumber} credited ${coinsToCredit} B5 Coins`,
+    reason: `Reward: Completed purchase #${order.orderNumber} credited ${coinsToCredit} MG Coins`,
     timestamp: new Date().toISOString(),
     balanceAfter: newAvailable,
     status: 'completed',
@@ -324,7 +324,7 @@ export function creditOrderCompletionReward(
     updatedAccount,
     transaction,
     orderUpdated,
-    message: `Successfully credited ${coinsToCredit} B5 Coins for completed Order #${order.orderNumber}`,
+    message: `Successfully credited ${coinsToCredit} MG Coins for completed Order #${order.orderNumber}`,
   };
 }
 
@@ -338,7 +338,7 @@ export interface ProductCoinBreakdown {
 }
 
 /**
- * Calculates product-wise B5 Coin redemption limits for cart items.
+ * Calculates product-wise MG Coin redemption limits for cart items.
  * Each product has its own configurable redemption % (e.g., 10%, 30%, 50%).
  */
 export function calculateProductWiseMaxRedemption(

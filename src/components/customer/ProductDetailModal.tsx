@@ -178,7 +178,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
               )}
 
-              {/* B5 Coin Reward Banner (Only for available purchasable items) */}
+              {/* MG Coin Reward Banner (Only for available purchasable items) */}
               {!(product.status === 'coming_soon' || selectedVariant?.isComingSoon) && (
                 <div className="bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 p-3 rounded-2xl flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
@@ -187,10 +187,10 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     </div>
                     <div>
                       <span className="font-extrabold text-b5-900 block">
-                        +{coinsEarned} B5 Coins earned! &bull; Up to {product.b5CoinRedemptionPercentage !== undefined ? product.b5CoinRedemptionPercentage : 20}% Coin Redemption
+                        +{coinsEarned} MG Coins earned! &bull; Up to {product.b5CoinRedemptionPercentage !== undefined ? product.b5CoinRedemptionPercentage : 20}% Coin Redemption
                       </span>
                       <span className="text-[11px] text-darkbrown-700">
-                        1 B5 Coin = ₹1 discount value at checkout
+                        1 MG Coin = ₹1 discount value at checkout
                       </span>
                     </div>
                   </div>

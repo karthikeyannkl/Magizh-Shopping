@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, Grid, ShoppingBag, Coins, User as UserIcon, Store, BarChart2, Shield, Share2, PackageCheck } from 'lucide-react';
+import { Home, Grid, ShoppingBag, Coins, User as UserIcon, Store, BarChart2, Shield, Share2, PackageCheck, Crown } from 'lucide-react';
 import { UserRole } from '../../types';
 
 interface BottomNavProps {
@@ -19,7 +19,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 }) => {
   // Mobile navigation tabs adapted to role (Strict customer isolation on customer views)
   const getTabs = () => {
-    const isCustomerView = ['home', 'categories', 'cart', 'checkout', 'orders', 'wallet', 'account', 'partner-shops'].includes(currentTab);
+    const isCustomerView = ['home', 'categories', 'cart', 'checkout', 'orders', 'wallet', 'account', 'partner-shops', 'user', 'membership'].includes(currentTab);
     if (!isCustomerView && role === 'partner') {
       return [
         { id: 'partner', label: 'Store', icon: Store },
@@ -40,13 +40,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       ];
     }
 
-    // Default Customer Navigation (Strictly customer facing: Home, Categories, Cart, B5 Wallet, Account)
+    // Unified Customer Navigation: Shopping, My Orders, MG Membership, Cart, My Wallet
     return [
-      { id: 'home', label: 'Home', icon: Home },
-      { id: 'categories', label: 'Categories', icon: Grid },
+      { id: 'home', label: 'Shopping', icon: Home },
+      { id: 'orders', label: 'My Orders', icon: PackageCheck },
+      { id: 'membership', label: 'MG Member', icon: Crown },
       { id: 'cart', label: 'Cart', icon: ShoppingBag, badge: cartCount },
-      { id: 'wallet', label: 'B5 Wallet', icon: Coins, badge: coinBalance },
-      { id: 'account', label: 'Account', icon: UserIcon },
+      { id: 'wallet', label: 'My Wallet', icon: Coins, badge: coinBalance },
     ];
   };
 

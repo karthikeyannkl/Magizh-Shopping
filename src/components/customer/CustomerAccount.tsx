@@ -551,7 +551,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
           <div>
             <h2 className="text-xl font-extrabold text-darkbrown-900">Sign In to Your Customer Account</h2>
             <p className="text-xs text-gray-600 mt-1.5 leading-relaxed">
-              Access your personalized profile, earned B5 Coin balance, order history, and saved delivery addresses.
+              Access your personalized profile, earned MG Coin balance, order history, and saved delivery addresses.
             </p>
           </div>
           <button
@@ -746,7 +746,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
                     <span className="text-xs font-bold text-darkbrown-900">₹{bill.originalBillAmount}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-gray-500 block">B5 Coins Used</span>
+                    <span className="text-[10px] text-gray-500 block">MG Coins Used</span>
                     <span className="text-xs font-bold text-amber-700">-{bill.coinsToRedeem} Coins</span>
                   </div>
                   <div>
@@ -906,14 +906,14 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
         </div>
       )}
 
-      {/* B5 Coin Summary Card */}
+      {/* MG Coin Summary Card */}
       <div className="bg-gradient-to-r from-amber-500/10 via-cream-100 to-amber-500/5 rounded-3xl border border-b5-200 p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-b5-500 to-b5-700 text-white flex items-center justify-center shadow-md shrink-0">
             <Coins className="w-6 h-6" />
           </div>
           <div>
-            <h3 className="text-xs font-bold text-b5-800 uppercase tracking-wider">Your B5 Coin Balance</h3>
+            <h3 className="text-xs font-bold text-b5-800 uppercase tracking-wider">Your MG Coin Balance</h3>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl sm:text-3xl font-black text-b5-700">{coinAccount.availableBalance}</span>
               <span className="text-xs font-bold text-darkbrown-700">Coins (Worth ₹{coinAccount.availableBalance})</span>
@@ -961,7 +961,7 @@ export const CustomerAccount: React.FC<CustomerAccountProps> = ({
             <h3 className="text-sm font-extrabold text-darkbrown-900 group-hover:text-b5-700 transition-colors">
               Referral Rewards Program
             </h3>
-            <p className="text-xs text-gray-500">Share your referral link ({currentUser.referralCode || 'REF'}) to earn bonus B5 coins</p>
+            <p className="text-xs text-gray-500">Share your referral link ({currentUser.referralCode || 'REF'}) to earn bonus MG coins</p>
           </div>
           <ArrowRight className="w-4 h-4 text-gray-400 group-hover:text-b5-700 group-hover:translate-x-1 transition-all" />
         </div>

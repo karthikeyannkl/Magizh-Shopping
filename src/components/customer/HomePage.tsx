@@ -229,7 +229,7 @@ export const HomePage: React.FC<HomePageProps> = ({
       return;
     }
 
-    // 3. B5 Coin Rewards / Referral / Wallet
+    // 3. MG Coin Rewards / Referral / Wallet
     if (
       link === 'wallet' ||
       link === '#wallet' ||
@@ -319,7 +319,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     const tag = (banner.tag || '').toLowerCase();
 
     if (link.includes('partner') || tag.includes('partner')) return 'Find Partner Stores';
-    if (link.includes('wallet') || link.includes('coin') || tag.includes('coin')) return 'View B5 Rewards';
+    if (link.includes('wallet') || link.includes('coin') || tag.includes('coin')) return 'View MG Rewards';
     if (title.includes('pongal') || tag.includes('pongal')) return 'Explore Pongal Offers';
     if (title.includes('festival') || tag.includes('festival') || link.includes('festival')) return 'Explore Festival Offers';
     if (link.includes('category') || link.includes('millet') || title.includes('millet')) return 'Shop Traditional Millets';
@@ -407,7 +407,7 @@ export const HomePage: React.FC<HomePageProps> = ({
           </h1>
           <p className="text-xs sm:text-sm text-cream-200 mt-1.5 leading-relaxed">
             {currentBanner?.subtitle ||
-              '100% Native Stone-Pounded Podis, Wood Pressed Oils & Farm-Direct Foxtail Noodles. Pay up to 50% using your B5 Coins!'}
+              '100% Native Stone-Pounded Podis, Wood Pressed Oils & Farm-Direct Foxtail Noodles. Pay up to 50% using your MG Coins!'}
           </p>
 
           <div className="flex flex-wrap items-center gap-3 mt-4">
@@ -425,7 +425,7 @@ export const HomePage: React.FC<HomePageProps> = ({
 
             <div className="flex items-center gap-2 bg-black/30 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10 text-xs">
               <Zap className="w-3.5 h-3.5 text-b5-400" />
-              <span className="font-semibold text-cream-100">B5 Coins = ₹1 Value</span>
+              <span className="font-semibold text-cream-100">MG Coins = ₹1 Value</span>
             </div>
           </div>
         </div>
@@ -491,11 +491,11 @@ export const HomePage: React.FC<HomePageProps> = ({
               <div className="flex items-center gap-2">
                 <h3 className="font-extrabold text-sm sm:text-base">Shop In-Store at Local Partner Outlets</h3>
                 <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-black px-2 py-0.5 rounded-full uppercase">
-                  1 B5 Coin = ₹1
+                  1 MG Coin = ₹1
                 </span>
               </div>
               <p className="text-xs text-blue-200 mt-0.5">
-                Visit approved grocery, organic &amp; millet partner shops in Chennai, Coimbatore &amp; Madurai. Pay up to 50% of your bill using B5 Coins directly at the store counter!
+                Visit approved grocery, organic &amp; millet partner shops in Chennai, Coimbatore &amp; Madurai. Pay up to 50% of your bill using MG Coins directly at the store counter!
               </p>
             </div>
           </div>
@@ -586,7 +586,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               </span>
             </div>
             <p className="text-xs text-darkbrown-800">
-              Extra 10% B5 Coins credited on all orders completed today!
+              Extra 10% MG Coins credited on all orders completed today!
             </p>
           </div>
         </div>
@@ -737,7 +737,7 @@ export const HomePage: React.FC<HomePageProps> = ({
                       </span>
                     )}
 
-                    {/* B5 Coin Reward & Redemption Chip */}
+                    {/* MG Coin Reward & Redemption Chip */}
                     <div className="absolute bottom-2 left-2 bg-white/95 backdrop-blur-xs text-b5-700 border border-b5-200 text-[10px] font-black px-1.5 py-0.5 rounded-full flex items-center gap-1 shadow-2xs">
                       <span>🪙</span>
                       <span>+{estCoinsEarned} B5</span>

@@ -146,16 +146,16 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
           {/* Headline */}
           <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
             {data.type === 'registration_success' && 'Welcome to Magizh!'}
-            {data.type === 'coin_credit' && 'Congratulations! B5 Coins Arrived!'}
+            {data.type === 'coin_credit' && 'Congratulations! MG Coins Arrived!'}
             {data.type === 'order_success' && 'Order Placed Successfully!'}
-            {data.type === 'coin_redemption' && 'B5 Coins Redeemed!'}
+            {data.type === 'coin_redemption' && 'MG Coins Redeemed!'}
           </h2>
 
           <p className="text-xs text-emerald-100/90 mt-1 max-w-xs mx-auto">
             {data.type === 'registration_success' && 'Your account has been created successfully!'}
             {data.type === 'coin_credit' && 'New reward coins credited to your official Magizh wallet.'}
             {data.type === 'order_success' && 'Your authentic native order has been securely confirmed.'}
-            {data.type === 'coin_redemption' && 'Instant discount applied via your B5 Coin reward balance.'}
+            {data.type === 'coin_redemption' && 'Instant discount applied via your MG Coin reward balance.'}
           </p>
         </div>
 
@@ -172,7 +172,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
                   Welcome to Magizh Shopping, {data.customerName || 'Valued Customer'}!
                 </p>
                 <p className="text-xs text-gray-600 mt-1.5">
-                  Shop traditional stone-ground spices, cold-pressed oils &amp; millets. Earn B5 Coin rewards on orders or submit a manual coin request anytime.
+                  Shop traditional stone-ground spices, cold-pressed oils &amp; millets. Earn MG Coin rewards on orders or submit a manual coin request anytime.
                 </p>
               </div>
 
@@ -193,7 +193,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
             </div>
           )}
 
-          {/* EVENT 2: B5 Coin Credit Celebration */}
+          {/* EVENT 2: MG Coin Credit Celebration */}
           {data.type === 'coin_credit' && (
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-2 text-center">
@@ -271,7 +271,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
 
                 {(data.coinsUsed || 0) > 0 && (
                   <div className="flex justify-between items-center text-b5-700 font-bold">
-                    <span>B5 Coins Redeemed:</span>
+                    <span>MG Coins Redeemed:</span>
                     <span>-{data.coinsUsed} Coins (₹{data.coinsUsed})</span>
                   </div>
                 )}
@@ -306,12 +306,12 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
             </div>
           )}
 
-          {/* EVENT 4: B5 Coin Redemption Celebration */}
+          {/* EVENT 4: MG Coin Redemption Celebration */}
           {data.type === 'coin_redemption' && (
             <div className="space-y-4">
               <div className="bg-gradient-to-r from-orange-50 to-amber-50 rounded-2xl p-4 border border-amber-200 space-y-2 text-xs">
                 <div className="flex justify-between items-center">
-                  <span className="text-gray-600 font-medium">B5 Coins Redeemed:</span>
+                  <span className="text-gray-600 font-medium">MG Coins Redeemed:</span>
                   <span className="font-black text-b5-700 text-sm">
                     <AnimatedCounter to={data.coinsRedeemed || 0} durationMs={1000} suffix=" Coins" />
                   </span>
@@ -327,7 +327,7 @@ export const RoyalCelebrationModal: React.FC<RoyalCelebrationModalProps> = ({
                 <div className="flex justify-between items-center pt-2 border-t border-amber-200 text-darkbrown-900">
                   <span className="text-gray-600">Remaining Wallet Balance:</span>
                   <span className="font-mono font-black text-sm">
-                    {data.remainingBalance?.toLocaleString('en-IN')} B5 Coins
+                    {data.remainingBalance?.toLocaleString('en-IN')} MG Coins
                   </span>
                 </div>
               </div>

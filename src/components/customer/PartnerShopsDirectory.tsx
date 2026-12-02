@@ -281,7 +281,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
               Magizh Partner Stores
             </h1>
             <p className="text-xs text-cream-200 mt-1 max-w-md">
-              Visit approved partner organic grocery stores across Tamil Nadu. Redeem your B5 Coins in-store (up to 50% cap) and pay the rest in cash or UPI.
+              Visit approved partner organic grocery stores across Tamil Nadu. Redeem your MG Coins in-store (up to 50% cap) and pay the rest in cash or UPI.
             </p>
           </div>
 
@@ -291,7 +291,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
               <Coins className="w-5 h-5 text-b5-400" />
               <span className="text-2xl font-black text-white font-mono">{coinBalance}</span>
             </div>
-            <span className="text-[10px] text-amber-300 font-bold block">1 B5 Coin = ₹1 Discount</span>
+            <span className="text-[10px] text-amber-300 font-bold block">1 MG Coin = ₹1 Discount</span>
           </div>
         </div>
 
@@ -542,7 +542,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                   <span className="font-mono font-bold text-darkbrown-900">₹{activeBillModal.billAmount}</span>
                 </div>
                 <div className="flex justify-between text-b5-800 font-bold">
-                  <span>B5 Coins Redeemed (1 B5 = ₹1):</span>
+                  <span>MG Coins Redeemed (1 B5 = ₹1):</span>
                   <span className="font-mono">-₹{activeBillModal.coinsToRedeem} ({activeBillModal.coinsToRedeem} Coins)</span>
                 </div>
                 <div className="flex justify-between text-gray-600">
@@ -594,8 +594,8 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                           </span>
                         </div>
                         <div className="flex justify-between text-b5-800 font-bold pt-1 border-t border-emerald-200">
-                          <span>B5 Coins Redeemed:</span>
-                          <span className="font-mono">{activeBillModal.coinsToRedeem} B5 Coins (Deducted)</span>
+                          <span>MG Coins Redeemed:</span>
+                          <span className="font-mono">{activeBillModal.coinsToRedeem} MG Coins (Deducted)</span>
                         </div>
                       </div>
                       <p className="text-[11px] text-emerald-800 leading-relaxed">
@@ -624,7 +624,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                         <span>Payment Disputed / Rejected by Partner Cashier</span>
                       </div>
                       <p className="text-[11px] text-rose-800">
-                        Reason: {activeBillModal.rejectionReason || 'Payment was not verified by the cashier'}. Zero B5 Coins were deducted from your wallet.
+                        Reason: {activeBillModal.rejectionReason || 'Payment was not verified by the cashier'}. Zero MG Coins were deducted from your wallet.
                       </p>
                     </div>
                   );
@@ -654,7 +654,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                         )}
                         <div className="flex justify-between text-b5-800 font-bold pt-1 border-t border-amber-200">
                           <span>Coins Reserved:</span>
-                          <span>{activeBillModal.coinsToRedeem} B5 Coins (will be debited upon cashier approval)</span>
+                          <span>{activeBillModal.coinsToRedeem} MG Coins (will be debited upon cashier approval)</span>
                         </div>
                       </div>
                       <p className="text-[11px] text-amber-800 leading-relaxed">
@@ -881,7 +881,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
               </div>
               <h3 className="text-xl font-black">Payment Confirmed!</h3>
               <p className="text-xs text-emerald-100">
-                Receipt Issued &bull; B5 Coins Deducted Atomically
+                Receipt Issued &bull; MG Coins Deducted Atomically
               </p>
             </div>
 
@@ -908,7 +908,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                   <span className="font-bold">₹{completedBillReceipt.billAmount}</span>
                 </div>
                 <div className="flex justify-between text-b5-700 font-black">
-                  <span>B5 Coins Used:</span>
+                  <span>MG Coins Used:</span>
                   <span>-₹{completedBillReceipt.coinsToRedeem} ({completedBillReceipt.coinsToRedeem} Coins)</span>
                 </div>
                 <div className="flex justify-between text-emerald-800 font-black pt-2 border-t border-cream-300">
@@ -1054,7 +1054,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                 <span>My In-Store Purchase History ({pastBills.length})</span>
               </h2>
               <p className="text-xs text-gray-500">
-                Permanent ledger of all your completed in-store partner purchases and B5 Coin savings.
+                Permanent ledger of all your completed in-store partner purchases and MG Coin savings.
               </p>
             </div>
             <button
@@ -1106,7 +1106,7 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                     </div>
                     <div>
                       <span className="text-[10px] text-b5-700 block font-bold">Coins Redeemed</span>
-                      <span className="text-xs font-black text-b5-700">-{b.coinsToRedeem} B5 Coins</span>
+                      <span className="text-xs font-black text-b5-700">-{b.coinsToRedeem} MG Coins</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-emerald-700 block font-bold">Paid at Store</span>
@@ -1238,17 +1238,17 @@ export const PartnerShopsDirectory: React.FC<PartnerShopsDirectoryProps> = ({ on
                 </div>
               </div>
 
-              {/* B5 Coin Privilege Info */}
+              {/* MG Coin Privilege Info */}
               <div className="bg-gradient-to-br from-b5-50 to-amber-50 p-4 rounded-2xl border border-b5-200 space-y-2">
                 <h4 className="font-black text-darkbrown-900 uppercase text-[11px] flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4 text-b5-600" />
-                  <span>B5 Coin Benefits at this Store:</span>
+                  <span>MG Coin Benefits at this Store:</span>
                 </h4>
                 <div className="grid grid-cols-2 gap-2 text-[11px]">
                   <div className="bg-white p-2.5 rounded-xl border border-b5-200">
                     <span className="text-gray-500 block text-[10px]">Redemption Cap</span>
                     <span className="font-black text-b5-900 text-sm">Up to {selectedStoreModal.partnerRedemptionCapPercentage || 50}%</span>
-                    <span className="text-[9px] text-gray-500 block">Use B5 Coins for up to half bill</span>
+                    <span className="text-[9px] text-gray-500 block">Use MG Coins for up to half bill</span>
                   </div>
                   <div className="bg-white p-2.5 rounded-xl border border-b5-200">
                     <span className="text-gray-500 block text-[10px]">Bonus Multiplier</span>

@@ -266,22 +266,25 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
     }
   }, [coinsToRedeem, coinAccount.availableBalance, maxCapAllowed]);
 
-  // Final Calculations with Shopping Cash vs Reward Coins Isolation
+  // Final Calculations with Shopping Cash vs MG Coins Isolation
+  // RULE: Shopping Cash applies ONLY to eligible product value — Delivery Charge is ALWAYS payable separately!
   const shoppingCashAvailable = shoppingCashWallet.availableBalance || 0;
-  const orderSubtotalWithDelivery = eligibleAmount + deliveryCharge;
-  const shoppingCashDeduction = useShoppingCash ? Math.min(shoppingCashAvailable, orderSubtotalWithDelivery) : 0;
+  const shoppingCashDeduction = useShoppingCash ? Math.min(shoppingCashAvailable, eligibleAmount) : 0;
   const coinDiscountAmount = useShoppingCash ? 0 : Math.min(coinsToRedeem, maxRedeemableCoins);
   const allocatedProductRedemptions = allocateProductWiseRedemption(breakdown, coinDiscountAmount);
-  const finalPayableAmount = Math.max(0, orderSubtotalWithDelivery - coinDiscountAmount - shoppingCashDeduction);
+  const productPayableAmount = Math.max(0, eligibleAmount - coinDiscountAmount - shoppingCashDeduction);
+  const finalPayableAmount = productPayableAmount + deliveryCharge;
   const estimatedRewardCoins = calculateRewardCoins(eligibleAmount, coinRules);
 
   const handleToggleShoppingCash = (checked: boolean) => {
     setUseShoppingCash(checked);
     if (checked) {
-      // RULE: Mutual Exclusion - Shopping Cash & Reward Coins cannot be combined
+      // RULE: Mutual Exclusion - Shopping Cash & MG Coins cannot be combined
       setCoinsToRedeem(0);
-      if (shoppingCashAvailable >= orderSubtotalWithDelivery) {
+      if (shoppingCashAvailable >= eligibleAmount && deliveryCharge === 0) {
         setPaymentMethod('Shopping Cash' as PaymentMethod);
+      } else {
+        setPaymentMethod('UPI');
       }
     } else {
       setPaymentMethod('UPI');
@@ -473,6 +476,9 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
 
       StorageService.createOrder(newOrder);
       StorageService.clearCart();
+      setTimeout(() => {
+        StorageService.syncUnifiedMemberProfile(currentUser.id);
+      }, 450);
       setIsProcessing(false);
       setShowUpiModal(false);
       setConfirmedOrder(newOrder);
@@ -1113,14 +1119,19 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
 
               {shoppingCashDeduction > 0 && (
                 <div className="flex justify-between text-emerald-700 font-black">
-                  <span>Shopping Cash Applied</span>
+                  <span>Shopping Cash (Products Only)</span>
                   <span>-₹{shoppingCashDeduction}</span>
                 </div>
               )}
 
+              <div className="flex justify-between text-gray-700 font-semibold border-t border-cream-200 pt-1.5">
+                <span>Product Payable</span>
+                <span className="font-mono font-bold text-darkbrown-900">₹{productPayableAmount}</span>
+              </div>
+
               <div className="flex justify-between text-gray-600">
-                <span>Delivery Charge</span>
-                <span>{deliveryCharge === 0 ? <strong className="text-emerald-700">FREE</strong> : `₹${deliveryCharge}`}</span>
+                <span>Delivery Charge {deliveryCharge > 0 ? '(Payable Separately)' : ''}</span>
+                <span>{deliveryCharge === 0 ? <strong className="text-emerald-700">FREE</strong> : <strong className="text-darkbrown-900 font-mono">₹{deliveryCharge}</strong>}</span>
               </div>
 
               <div className="flex justify-between text-gray-600">

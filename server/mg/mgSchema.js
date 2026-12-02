@@ -22,6 +22,12 @@ export function initMgMembershipSchema() {
     db.run(sql2);
   }
 
+  const migration003Path = path.join(__dirname, '..', '..', 'migrations', '003_b5_cleanup_and_canonical_identity.sql');
+  if (fs.existsSync(migration003Path)) {
+    const sql3 = fs.readFileSync(migration003Path, 'utf8');
+    db.run(sql3);
+  }
+
   seedDefaultMgLevels(db);
   seedDefaultMgRootSponsor(db);
   seedDefaultMgPaymentConfig(db);
@@ -29,7 +35,7 @@ export function initMgMembershipSchema() {
   seedDefaultCommissionConfigs(db);
 
   persistDatabase();
-  console.log('[MG Integration] Unified MG Membership schema (001 + 002) initialized & verified on magizh.sqlite.');
+  console.log('[MG Integration] Unified MG Membership schema (001 + 002 + 003) initialized & verified on magizh.sqlite.');
 }
 
 function seedDefaultMgLevels(db) {

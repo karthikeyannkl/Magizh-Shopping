@@ -907,7 +907,7 @@ export const dbService = {
 
   createUser(userData) {
     const memberId = userData.memberId || (userData.customerCode ? 'MC' + String(userData.customerCode).replace(/\D/g, '') : `MC${userData.id}`);
-    const b5MemberId = userData.b5MemberId || (userData.customerCode ? 'B5-' + String(userData.customerCode).replace(/\D/g, '') : `B5-${userData.id}`);
+    const b5MemberId = '';
 
     db.run(
       `INSERT INTO users (

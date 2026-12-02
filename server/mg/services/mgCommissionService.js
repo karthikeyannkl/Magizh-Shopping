@@ -499,12 +499,11 @@ export const mgCommissionService = {
 
     const cleanSub = Math.max(0, Number(eligibleSubtotal) || 0);
     const cleanDel = Math.max(0, Number(deliveryCharge) || 0);
-    const totalWithDel = cleanSub + cleanDel;
 
-    // Existing approved wallet rules:
-    // - Shopping Cash can cover up to 100% of order total (mutually exclusive with MG Coins)
+    // Approved wallet checkout rules (Delivery charge strictly excluded from wallet coverage):
+    // - Shopping Cash can cover up to 100% of eligible PRODUCT subtotal ONLY (NEVER covers delivery charge!)
     // - MG Coins can cover up to 50% of eligible merchandise subtotal (1 Coin = ₹1, mutually exclusive with Shopping Cash)
-    const maxShoppingCashAllowed = Math.min(shoppingCashBalance, totalWithDel);
+    const maxShoppingCashAllowed = Math.min(shoppingCashBalance, cleanSub);
     const maxMgCoinAllowed = Math.min(mgCoinBalance, Math.floor(cleanSub * 0.50));
 
     return {
@@ -513,9 +512,12 @@ export const mgCommissionService = {
       membershipStatus: member.membership_status,
       shoppingCashBalance,
       mgCoinBalance,
+      withdrawalCashBalance: Number(wRes[0]?.values[0]?.[2] || 0),
       maxShoppingCashAllowed,
       maxMgCoinAllowed,
-      mutualExclusionRule: 'Shopping Cash and MG Coins cannot be combined on the same order.'
+      deliveryCharge: cleanDel,
+      deliveryChargeExcludedFromWallet: true,
+      mutualExclusionRule: 'Shopping Cash and MG Coins cannot be combined on the same order. Delivery charges must be paid separately.'
     };
   },
 

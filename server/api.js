@@ -19,6 +19,56 @@ import { membershipService } from './membershipService.js';
 import { seniorityQueueService } from './services/seniorityQueueService.js';
 import { mgCommissionService } from './mg/services/mgCommissionService.js';
 import { membershipService as mgMembershipService } from './mg/services/membershipService.js';
+import { referralService as mgReferralService } from './mg/services/referralService.js';
+import { mgWalletService } from './mg/services/mgWalletService.js';
+
+function enrichWithCanonicalMgIdentity(userObj, req) {
+  if (!userObj) return userObj;
+  const origin = req ? `${req.protocol}://${req.get('host')}` : '';
+  const mgMember = mgMembershipService.getMemberByShoppingUser(
+    userObj.id,
+    userObj.email || null,
+    userObj.mobile || null
+  );
+  if (!mgMember) {
+    return {
+      ...userObj,
+      isMgMember: false,
+      mgMemberId: null,
+      membershipStatus: 'NON_MEMBER',
+      mgWallets: null
+    };
+  }
+  const wallets = mgWalletService.getWallets(mgMember.member_id);
+  const transactions = mgWalletService.getTransactions(mgMember.member_id, 50);
+  return {
+    ...userObj,
+    isMgMember: true,
+    mgMemberId: mgMember.member_id,
+    memberId: mgMember.member_id,
+    customerCode: mgMember.member_id, // Canonical Common Member ID (MG + 5 digits)
+    referralCode: mgMember.member_id,
+    referralLink: origin ? `${origin}/join/${mgMember.member_id}` : `/join/${mgMember.member_id}`,
+    sponsorId: mgMember.sponsor_id || null,
+    sponsorName: mgMember.sponsor_name || null,
+    membershipStatus: mgMember.membership_status,
+    mgLevel: mgMember.mg_level || 1,
+    mgAddress: {
+      line1: mgMember.address_line1 || '',
+      line2: mgMember.address_line2 || '',
+      city: mgMember.city || '',
+      state: mgMember.state || '',
+      pincode: mgMember.pincode || ''
+    },
+    mgWallets: {
+      shoppingCashBalance: Number(wallets?.shoppingCashBalance || 0),
+      mgCoinBalance: Number(wallets?.mgCoinBalance || 0),
+      withdrawalCashBalance: Number(wallets?.withdrawalCashBalance || 0),
+      lifetimeEarnings: Number(wallets?.lifetimeEarnings || 0)
+    },
+    mgTransactions: transactions
+  };
+}
 
 export const apiRouter = express.Router();
 
@@ -210,15 +260,27 @@ apiRouter.post('/auth/register', (req, res) => {
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
 
-    // Sponsor Validation & Immutable Binding
+    // Sponsor Validation & Immutable Binding (Supports canonical MGxxxxx sponsors + legacy users)
     let sponsor = null;
     let finalReferredBy = null;
     let sponsorId = null;
 
-    if (sponsorInput) {
-      sponsor = membershipService._resolveSponsorUser(sponsorInput);
+    if (sponsorInput && String(sponsorInput).trim()) {
+      const cleanSponsor = String(sponsorInput).trim().toUpperCase();
+      const mgSponsorCheck = mgReferralService.validateSponsor(cleanSponsor);
+      if (mgSponsorCheck && mgSponsorCheck.valid && mgSponsorCheck.sponsor) {
+        sponsor = {
+          id: mgSponsorCheck.sponsor.shopping_user_id || mgSponsorCheck.sponsor.id,
+          name: mgSponsorCheck.sponsor.name,
+          memberId: mgSponsorCheck.sponsor.member_id,
+          mobile: mgSponsorCheck.sponsor.phone || '',
+          email: mgSponsorCheck.sponsor.email || ''
+        };
+      } else {
+        sponsor = membershipService._resolveSponsorUser(cleanSponsor);
+      }
       if (!sponsor) {
-        return res.status(400).json({ error: 'Invalid Sponsor ID or Referral Code. Please check the code and try again.' });
+        return res.status(400).json({ error: `Invalid Sponsor MG Member ID "${cleanSponsor}". Please check the referral code and try again.` });
       }
       // Strict Self-Referral Prevention
       if (sponsor.mobile === mobile.trim() || (sponsor.email && sponsor.email.toLowerCase() === email.trim().toLowerCase())) {
@@ -228,12 +290,9 @@ apiRouter.post('/auth/register', (req, res) => {
       finalReferredBy = sponsor.memberId || sponsor.customerCode || sponsor.id;
     }
 
-    // Generate unique 5-digit sequence for MC, MAG-CUST, B5 IDs
+    // Internal Shopping customer reference (Canonical MGxxxxx Member ID is generated upon MG Membership registration)
     const seq = Math.floor(10000 + Math.random() * 90000);
-    const memberId = `MC${seq}`;
-    const customerCode = `MAG-CUST-${seq}`;
-    const b5MemberId = `B5-${seq}`;
-    const referralCode = memberId;
+    const internalCustRef = `SHOP-${seq}`;
     const passwordHash = hashPassword(password);
 
     const newUser = dbService.createUser({
@@ -243,31 +302,28 @@ apiRouter.post('/auth/register', (req, res) => {
       email: email.trim().toLowerCase(),
       passwordHash,
       role: 'customer',
-      customerCode,
-      memberId,
-      b5MemberId,
-      referralCode,
+      customerCode: internalCustRef,
+      memberId: '',
+      b5MemberId: '',
+      referralCode: '',
       referredBy: finalReferredBy,
       sponsorId,
       addresses: [],
       status: 'active',
     });
 
-    // Ensure initial Three-Wallet state exists immediately
-    membershipService._ensureWalletsExist(newUser.id, memberId);
+    dbService.logAudit('customer', name, 'REGISTER_CUSTOMER', `Customer registered with mobile ${mobile}${sponsor ? `, Sponsor: ${sponsor.name} (${sponsor.memberId})` : ''}`);
 
-    dbService.logAudit('customer', name, 'REGISTER_CUSTOMER', `Customer registered with mobile ${mobile}, Member ID ${memberId}${sponsor ? `, Sponsor: ${sponsor.name} (${sponsor.memberId})` : ''}`);
-
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const enrichedUser = enrichWithCanonicalMgIdentity(newUser, req);
     res.status(201).json({
       success: true,
       user: {
-        ...newUser,
-        memberId,
-        referralCode,
-        referralLink: `https://magizhgroups.in/join/${memberId}`,
+        ...enrichedUser,
+        referredBy: finalReferredBy,
       },
       sponsor: sponsor ? { name: sponsor.name, memberId: sponsor.memberId } : null,
-      message: 'Registration Successful! Welcome to Magizh Groups!',
+      message: 'Registration Successful! Welcome to Magizh Shopping!',
     });
   } catch (err) {
     console.error('[API Register Error]', err);
@@ -300,7 +356,8 @@ apiRouter.post('/auth/login', (req, res) => {
       return res.status(401).json({ error: 'Incorrect password.' });
     }
 
-    return res.json({ success: true, user, message: 'Logged in successfully' });
+    const enrichedUser = enrichWithCanonicalMgIdentity(user, req);
+    return res.json({ success: true, user: enrichedUser, message: 'Logged in successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Login verification failed.' });
   }
@@ -517,10 +574,56 @@ apiRouter.get('/customer/profile/:id', (req, res) => {
       return res.status(404).json({ error: 'Customer profile not found.' });
     }
 
+    const enrichedUser = enrichWithCanonicalMgIdentity(profileData.user || profileData, req);
+    const authoritativeProfile = {
+      ...profileData,
+      user: enrichedUser,
+      isMgMember: enrichedUser.isMgMember,
+      mgMemberId: enrichedUser.mgMemberId,
+      memberId: enrichedUser.mgMemberId || null,
+      customerCode: enrichedUser.mgMemberId || profileData.user?.customerCode || '',
+      referralCode: enrichedUser.referralCode || '',
+      referralLink: enrichedUser.referralLink || '',
+      sponsorId: enrichedUser.sponsorId || null,
+      sponsorName: enrichedUser.sponsorName || null,
+      membershipStatus: enrichedUser.membershipStatus || 'NON_MEMBER',
+      mgWallets: enrichedUser.mgWallets || null,
+      mgTransactions: enrichedUser.mgTransactions || [],
+    };
+
+    // For MG Members, ALWAYS synchronize coinAccount & recentTransactions directly from authoritative mg_unified_wallets!
+    if (enrichedUser.isMgMember && enrichedUser.mgWallets) {
+      const mgCoinTx = (enrichedUser.mgTransactions || []).filter((t) => t.wallet_type === 'MG_COIN');
+      const totalEarned = mgCoinTx.filter((t) => t.type === 'CREDIT').reduce((s, t) => s + Number(t.amount || 0), 0);
+      const totalRedeemed = mgCoinTx.filter((t) => t.type === 'DEBIT').reduce((s, t) => s + Number(t.amount || 0), 0);
+
+      authoritativeProfile.coinAccount = {
+        customerId: enrichedUser.id,
+        availableBalance: enrichedUser.mgWallets.mgCoinBalance,
+        pendingBalance: 0,
+        totalEarned,
+        totalRedeemed,
+        reversedBalance: 0,
+        lastUpdated: new Date().toISOString()
+      };
+      authoritativeProfile.recentTransactions = mgCoinTx.map((t) => ({
+        id: `MG-TX-${t.tx_id}`,
+        customerId: enrichedUser.id,
+        orderId: t.reference_id || '',
+        orderNumber: t.reference_id || '',
+        type: t.type === 'CREDIT' ? 'reward_credit' : 'redemption',
+        amount: Number(t.amount || 0),
+        reason: t.description || t.category,
+        balanceAfter: Number(t.balance_after || 0),
+        status: 'completed',
+        timestamp: t.created_at
+      }));
+    }
+
     res.json({
       success: true,
-      ...profileData,
-      profile: profileData,
+      ...authoritativeProfile,
+      profile: authoritativeProfile,
     });
   } catch (err) {
     res.status(500).json({ error: 'Failed to retrieve customer profile.' });
@@ -568,12 +671,29 @@ apiRouter.put('/user/address', (req, res) => {
 
 apiRouter.get('/referral/validate/:code', (req, res) => {
   try {
-    const code = req.params.code;
+    const code = (req.params.code || '').trim().toUpperCase();
+    // 1. Authoritative MG Membership Sponsor Lookup (MG + 5 digits)
+    const mgSponsorCheck = mgReferralService.validateSponsor(code);
+    if (mgSponsorCheck && mgSponsorCheck.valid && mgSponsorCheck.sponsor) {
+      return res.json({
+        valid: true,
+        name: mgSponsorCheck.sponsor.name,
+        memberId: mgSponsorCheck.sponsor.member_id,
+        sponsor: {
+          id: mgSponsorCheck.sponsor.shopping_user_id || mgSponsorCheck.sponsor.id,
+          name: mgSponsorCheck.sponsor.name,
+          memberId: mgSponsorCheck.sponsor.member_id,
+          mobile: mgSponsorCheck.sponsor.phone || '',
+        },
+      });
+    }
+
+    // 2. Fallback to legacy users table
     const sponsor = membershipService._resolveSponsorUser(code);
     if (!sponsor) {
       return res.status(404).json({
         valid: false,
-        error: 'Invalid Sponsor ID or Referral Code. Please check the code and try again.',
+        error: 'Invalid Sponsor MG Member ID. Please check the code and try again.',
       });
     }
     res.json({
@@ -1069,6 +1189,13 @@ apiRouter.post('/orders', (req, res) => {
       }
     }
 
+    // RULE: Shopping Cash can ONLY cover eligible product value — NEVER delivery charges!
+    if (shoppingCashUsed > eligibleMerchandiseAmount) {
+      return res.status(400).json({
+        error: `Shopping Cash can only be applied toward eligible product value (₹${eligibleMerchandiseAmount}) and cannot cover delivery charges (₹${deliveryCharge}).`,
+      });
+    }
+
     // Check if buyer is an authenticated MG Member (authoritative MG Unified Wallets)
     const mgPreview = orderData.customerId
       ? mgCommissionService.getCheckoutWalletPreview(orderData.customerId, eligibleMerchandiseAmount, deliveryCharge)
@@ -1077,7 +1204,7 @@ apiRouter.post('/orders', (req, res) => {
     if (mgPreview.isMgMember) {
       if (shoppingCashUsed > mgPreview.maxShoppingCashAllowed) {
         return res.status(400).json({
-          error: `Insufficient MG Shopping Cash balance (Available: ₹${mgPreview.shoppingCashBalance}, Max Allowed for Order: ₹${mgPreview.maxShoppingCashAllowed}, Requested: ₹${shoppingCashUsed}).`,
+          error: `Insufficient MG Shopping Cash balance or exceeds eligible product amount (Available: ₹${mgPreview.shoppingCashBalance}, Max Allowed on Products: ₹${mgPreview.maxShoppingCashAllowed}, Requested: ₹${shoppingCashUsed}). Delivery charge (₹${deliveryCharge}) is payable separately.`,
         });
       }
       if (coinsRedeemed > mgPreview.maxMgCoinAllowed) {
@@ -1087,11 +1214,14 @@ apiRouter.post('/orders', (req, res) => {
       }
     }
 
-    // Authoritative server-side Final Payable calculation
-    const authoritativeFinalPayable = Math.max(
+    // Authoritative server-side Final Payable calculation:
+    // Product payable = max(0, eligibleMerchandiseAmount - shoppingCashUsed - coinsRedeemed)
+    // Delivery charge = separate amount ALWAYS payable by customer (never covered by Shopping Cash!)
+    const productPayableAmount = Math.max(
       0,
-      Math.round((eligibleMerchandiseAmount + deliveryCharge - shoppingCashUsed - coinsRedeemed) * 100) / 100
+      Math.round((eligibleMerchandiseAmount - shoppingCashUsed - coinsRedeemed) * 100) / 100
     );
+    const authoritativeFinalPayable = Math.round((productPayableAmount + deliveryCharge) * 100) / 100;
 
     orderData.merchandiseSubtotal = merchandiseSubtotal;
     orderData.couponDiscount = couponDiscount;
@@ -1608,10 +1738,19 @@ apiRouter.post('/admin/orders/:id/reject-payment', requireAdminAuth, (req, res) 
   }
 });
 
-// Admin Customer Management Directory (Part 4)
+// Admin Customer Management Directory (Part 4 — enriched with canonical MG Member ID & live wallets)
 apiRouter.get('/admin/customers', requireAdminAuth, (req, res) => {
   try {
-    const customers = dbService.getCustomers();
+    const rawCustomers = dbService.getCustomers();
+    const customers = rawCustomers.map((c) => {
+      const enriched = enrichWithCanonicalMgIdentity(c, req);
+      return {
+        ...enriched,
+        coinBalance: enriched.isMgMember && enriched.mgWallets
+          ? enriched.mgWallets.mgCoinBalance
+          : (c.coinBalance ?? 0)
+      };
+    });
     res.json({ success: true, count: customers.length, customers });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch customer directory.' });

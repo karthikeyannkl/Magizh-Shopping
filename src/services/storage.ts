@@ -172,7 +172,7 @@ const SEED_CATEGORIES: CategoryInfo[] = [
 const SEED_BANNERS: PromotionalBanner[] = [
   {
     id: 'ban-1',
-    title: 'Pongal Harvest B5 Super Festival',
+    title: 'Pongal Harvest MG Super Festival',
     subtitle: 'Flat 50% Coin Redemption across all traditional delicacies and festival sweets',
     imageUrl: 'https://images.unsplash.com/photo-1601050690597-df0568f70950?auto=format&fit=crop&w=1200&q=80',
     linkUrl: 'offers',
@@ -408,10 +408,101 @@ export const StorageService = {
     localStorage.removeItem(PORTAL_KEYS.CUSTOMER_TOKEN);
     localStorage.removeItem(KEYS.CURRENT_USER);
     localStorage.removeItem('magizh_auth_token');
+    localStorage.removeItem('magizh_unified_mg_status');
     setStorage(KEYS.CURRENT_USER, DEFAULT_GUEST_USER);
     setStorage(PORTAL_KEYS.CUSTOMER_USER, DEFAULT_GUEST_USER);
+    emit('mgUnifiedStatusChanged', null);
     emit('customerUserChanged', DEFAULT_GUEST_USER);
     emit('currentUserChanged', DEFAULT_GUEST_USER);
+  },
+
+  // Authoritative MG Unified Status & Three-Wallet Sync (Single Source of Truth)
+  getCachedMgStatus(): any | null {
+    return getStorage<any | null>('magizh_unified_mg_status', null);
+  },
+
+  setCachedMgStatus(status: any | null): void {
+    if (status) {
+      setStorage('magizh_unified_mg_status', status);
+    } else {
+      localStorage.removeItem('magizh_unified_mg_status');
+    }
+    emit('mgUnifiedStatusChanged', status);
+  },
+
+  async syncUnifiedMemberProfile(userId?: string): Promise<any | null> {
+    const user = this.getCurrentUser();
+    const targetId = userId || user?.id;
+    if (!targetId || targetId === 'cust-guest' || user?.isGuest) {
+      this.setCachedMgStatus(null);
+      return null;
+    }
+    try {
+      const res = await fetch(`/api/customer/profile/${encodeURIComponent(targetId)}?_t=${Date.now()}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      if (!data.success || !data.profile) return null;
+
+      const p = data.profile;
+      const isMgMember = Boolean(p.isMgMember && p.mgMemberId);
+      const mgStatus = {
+        shoppingUserId: targetId,
+        isMgMember,
+        memberId: p.mgMemberId || null,
+        membershipStatus: p.membershipStatus || 'NON_MEMBER',
+        sponsorId: p.sponsorId || null,
+        sponsorName: p.sponsorName || null,
+        referralCode: p.mgMemberId || '',
+        referralLink: p.mgMemberId
+          ? `${typeof window !== 'undefined' ? window.location.origin : ''}/join/${p.mgMemberId}`
+          : '',
+        wallets: isMgMember && p.mgWallets
+          ? {
+              shoppingCashBalance: Number(p.mgWallets.shoppingCashBalance || 0),
+              mgCoinBalance: Number(p.mgWallets.mgCoinBalance || 0),
+              withdrawalCashBalance: Number(p.mgWallets.withdrawalCashBalance || 0),
+              lifetimeEarnings: Number(p.mgWallets.lifetimeEarnings || 0),
+            }
+          : null,
+        mgTransactions: Array.isArray(p.mgTransactions) ? p.mgTransactions : [],
+        syncedAt: new Date().toISOString(),
+      };
+
+      // Update cached current user with canonical MGxxxxx Member ID (never overwriting with empty)
+      if (isMgMember && p.mgMemberId) {
+        const mergedUser: any = {
+          ...user,
+          ...(p.user || {}),
+          id: targetId,
+          isGuest: false,
+          customerCode: p.mgMemberId,
+          memberId: p.mgMemberId,
+          mgMemberId: p.mgMemberId,
+          referralCode: p.mgMemberId,
+          referralLink: mgStatus.referralLink,
+        };
+        setStorage(PORTAL_KEYS.CUSTOMER_USER, mergedUser);
+        setStorage(KEYS.CURRENT_USER, mergedUser);
+        emit('customerUserChanged', mergedUser);
+        emit('currentUserChanged', mergedUser);
+      }
+
+      // Sync authoritative coinAccount & transactions so Header, BottomNav, Wallet & Checkout match 100%
+      if (p.coinAccount) {
+        this.saveCoinAccount(p.coinAccount);
+      }
+      if (Array.isArray(p.recentTransactions)) {
+        setStorage(KEYS.COIN_TRANSACTIONS, p.recentTransactions);
+        emit('coinTransactionsChanged', p.recentTransactions);
+      }
+
+      this.setCachedMgStatus(mgStatus);
+      return mgStatus;
+    } catch {
+      return null;
+    }
   },
 
   // 2. Partner Session

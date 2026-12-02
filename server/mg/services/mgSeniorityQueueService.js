@@ -338,28 +338,48 @@ export const mgSeniorityQueueService = {
 
     const cleanMemberId = memberId.trim().toUpperCase();
 
-    // Seniority positions across all levels
-    const senRes = db.exec('SELECT level_number, seniority_number, active_slots_earned, queue_status, is_active_head FROM mg_member_seniority_queue WHERE UPPER(member_id) = ? ORDER BY level_number ASC', [cleanMemberId]);
-    const seniorityPositions = (senRes[0]?.values || []).map(([lvl, senNum, slots, status, isHead]) => ({
+    // Seniority positions across all levels (including live current_slot_progress & level thresholds)
+    const senRes = db.exec(`
+      SELECT q.level_number, q.seniority_number, q.active_slots_earned, COALESCE(q.current_slot_progress, 0),
+             q.queue_status, q.is_active_head,
+             COALESCE(l.required_qualifying_count, 5), COALESCE(l.max_slots_per_member, 5)
+      FROM mg_member_seniority_queue q
+      LEFT JOIN mg_membership_levels l ON l.level_number = q.level_number
+      WHERE UPPER(q.member_id) = ?
+      ORDER BY q.level_number ASC
+    `, [cleanMemberId]);
+    const seniorityPositions = (senRes[0]?.values || []).map(([lvl, senNum, slots, curProg, status, isHead, reqCount, maxSlots]) => ({
       levelNumber: lvl,
       seniorityNumber: senNum,
       activeSlotsEarned: slots,
+      currentSlotProgress: curProg,
+      requiredQualifyingCount: reqCount,
+      maxSlotsPerMember: maxSlots,
       queueStatus: status,
       isActiveHead: isHead === 1
     }));
 
-    // Slots earned
+    // Slots earned (provide both camelCase and snake_case keys for clean UI compatibility)
     const slotsRes = db.exec('SELECT slot_id, level_number, slot_number, incentive_amount, eligibility_status, admin_review_status, payment_status, cash_payment_utr, created_at FROM mg_seniority_slot_ledger WHERE UPPER(member_id) = ? ORDER BY level_number ASC, slot_number ASC', [cleanMemberId]);
     const slots = (slotsRes[0]?.values || []).map(([sId, lvl, sNum, amt, elig, adminRev, payStat, utr, cat]) => ({
       slotId: sId,
+      slot_id: sId,
       levelNumber: lvl,
+      level_number: lvl,
       slotNumber: sNum,
+      slot_number: sNum,
       incentiveAmount: amt,
+      incentive_amount: amt,
       eligibilityStatus: elig,
+      eligibility_status: elig,
       adminReviewStatus: adminRev,
+      admin_review_status: adminRev,
       paymentStatus: payStat,
+      payment_status: payStat,
       cashPaymentUtr: utr,
-      createdAt: cat
+      cash_payment_utr: utr,
+      createdAt: cat,
+      created_at: cat
     }));
 
     // Balance segregation

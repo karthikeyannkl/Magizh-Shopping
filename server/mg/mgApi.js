@@ -6,6 +6,7 @@ import { referralService } from './services/referralService.js';
 import { mgSeniorityQueueService } from './services/mgSeniorityQueueService.js';
 import { mgWalletService } from './services/mgWalletService.js';
 import { memberBankService } from './services/memberBankService.js';
+import { mgCommissionService } from './services/mgCommissionService.js';
 
 export const mgApiRouter = express.Router();
 
@@ -48,6 +49,13 @@ export function buildIncomeDisplaySummary(memberId, walletsObj = null) {
 mgApiRouter.get('/bridge/status/:shoppingUserId', (req, res) => {
   try {
     const shoppingUserId = (req.params.shoppingUserId || '').trim();
+    if (!shoppingUserId || shoppingUserId.toLowerCase() === 'cust-guest' || shoppingUserId.toLowerCase() === 'guest') {
+      return res.status(401).json({
+        success: false,
+        error: 'Valid authenticated MAGIZH SHOPPING user session is required.'
+      });
+    }
+
     const email = req.query.email ? String(req.query.email) : null;
     const phone = req.query.phone ? String(req.query.phone) : null;
 
@@ -72,6 +80,21 @@ mgApiRouter.get('/bridge/status/:shoppingUserId', (req, res) => {
       referral,
       incomeSummary
     });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ===========================================================================
+// 1b. SHOPPING CHECKOUT – LIVE MG WALLET PREVIEW (FOR LOGGED-IN MG MEMBERS)
+// ===========================================================================
+mgApiRouter.get('/checkout/wallet-preview/:shoppingUserId', (req, res) => {
+  try {
+    const shoppingUserId = (req.params.shoppingUserId || '').trim();
+    const subtotal = Number(req.query.subtotal) || 0;
+    const delivery = Number(req.query.delivery) || 0;
+    const preview = mgCommissionService.getCheckoutWalletPreview(shoppingUserId, subtotal, delivery);
+    res.json({ success: true, ...preview });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -142,29 +165,15 @@ mgApiRouter.get('/user/bank-accounts/:memberId', (req, res) => {
 mgApiRouter.put('/user/profile/:memberId', (req, res) => {
   try {
     const cleanId = req.params.memberId.trim().toUpperCase();
-    const { address, bankDetails, bankAccounts, primaryBankSlot } = req.body;
-    const db = getDb();
-    const nowIso = new Date().toISOString();
+    const { name, email, phone, address, bankDetails, bankAccounts, primaryBankSlot } = req.body;
 
-    if (address) {
-      db.run(`
-        UPDATE mg_members SET
-          address_line1 = COALESCE(?, address_line1),
-          address_line2 = COALESCE(?, address_line2),
-          city = COALESCE(?, city),
-          state = COALESCE(?, state),
-          pincode = COALESCE(?, pincode),
-          updated_at = ?
-        WHERE UPPER(member_id) = ?
-      `, [
-        address?.line1 ?? null,
-        address?.line2 ?? null,
-        address?.city ?? null,
-        address?.state ?? null,
-        address?.pincode ?? null,
-        nowIso, cleanId
-      ]);
-      persistDatabase();
+    if (address || name || email || phone) {
+      membershipService.syncProfileAcrossShoppingAndMg(cleanId, {
+        name,
+        email,
+        phone,
+        address
+      });
     }
 
     let savedBanks = null;
@@ -182,7 +191,13 @@ mgApiRouter.put('/user/profile/:memberId', (req, res) => {
       );
     }
 
-    res.json({ success: true, message: 'Profile & Bank details updated successfully', bankAccounts: savedBanks });
+    const updatedProfile = membershipService.getUserProfile(cleanId);
+    res.json({
+      success: true,
+      message: 'Profile & Bank details updated successfully',
+      profile: updatedProfile,
+      bankAccounts: savedBanks
+    });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }
@@ -716,6 +731,56 @@ mgApiRouter.get('/admin/referrals/search/:query', requireUnifiedAdminAuth, (req,
     const result = referralService.searchMemberReferralTree(req.params.query);
     if (!result) return res.status(404).json({ success: false, error: 'Member not found in referral network' });
     res.json({ success: true, result });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ===========================================================================
+// 8. ADMIN CONFIGURABLE COMMISSION SETTINGS, AUDIT TRAIL & LEDGER
+//    Section A: Product Purchase Commission – MG Coin
+//    Section B: Level Upgrade Commission – Shopping Cash
+// ===========================================================================
+mgApiRouter.get('/admin/commissions/config', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const configs = mgCommissionService.getAllConfigs();
+    res.json({ success: true, configs });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.put('/admin/commissions/config/:configType', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const updated = mgCommissionService.updateConfig(
+      req.params.configType,
+      req.body,
+      adminId,
+      req.body.reason || 'Admin Commission Rate / Policy Update'
+    );
+    res.json({ success: true, config: updated });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/admin/commissions/audit', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const limit = Number(req.query.limit) || 50;
+    const logs = mgCommissionService.getConfigAuditLogs(limit);
+    res.json({ success: true, logs });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/admin/commissions/ledger', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const type = req.query.type ? String(req.query.type) : null;
+    const limit = Number(req.query.limit) || 100;
+    const ledger = mgCommissionService.getCommissionLedger({ type, limit });
+    res.json({ success: true, ledger });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

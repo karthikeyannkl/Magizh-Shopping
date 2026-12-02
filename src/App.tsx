@@ -207,12 +207,15 @@ export default function App() {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [currentTab]);
 
-  // Sync storage subscriptions
+  // Sync storage subscriptions (listen to both currentUserChanged and customerUserChanged for seamless single-session auth)
   useEffect(() => {
-    const unsubUser = subscribe('currentUserChanged', (u: User) => {
-      setCurrentUser(u);
-      setCoinBalance(StorageService.getCoinAccount(u.id).availableBalance);
-    });
+    const handleUserSync = (u: User) => {
+      const resolved = (u && u.id && !u.isGuest && u.id !== 'cust-guest') ? u : StorageService.getCurrentUser();
+      setCurrentUser(resolved);
+      setCoinBalance(StorageService.getCoinAccount(resolved.id).availableBalance);
+    };
+    const unsubUser = subscribe('currentUserChanged', handleUserSync);
+    const unsubCust = subscribe('customerUserChanged', handleUserSync);
     const unsubCart = subscribe('cartChanged', (c) => {
       setCartCount(c.reduce((acc: number, it: any) => acc + it.quantity, 0));
     });
@@ -222,6 +225,7 @@ export default function App() {
 
     return () => {
       unsubUser();
+      unsubCust();
       unsubCart();
       unsubCoin();
     };
@@ -360,8 +364,16 @@ export default function App() {
           />
         );
       case 'membership':
-      case 'user':
-        if (!StorageService.isAuthenticated()) {
+      case 'user': {
+        // Use existing authenticated MAGIZH SHOPPING session directly — NEVER ask for a second password!
+        const activeShoppingUser =
+          currentUser && currentUser.id && !currentUser.isGuest && currentUser.id !== 'cust-guest'
+            ? currentUser
+            : StorageService.getCurrentUser();
+        const isLoggedIn = Boolean(
+          activeShoppingUser && activeShoppingUser.id && !activeShoppingUser.isGuest && activeShoppingUser.id !== 'cust-guest'
+        );
+        if (!isLoggedIn) {
           return (
             <div className="max-w-md mx-auto my-12 p-6 sm:p-8 bg-white rounded-3xl border border-cream-300 text-center space-y-4 shadow-xl">
               <div className="w-16 h-16 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center mx-auto shadow-inner">
@@ -374,7 +386,7 @@ export default function App() {
                 </div>
               )}
               <p className="text-xs text-gray-600">
-                Sign in with your Magizh Shopping account (single unified login) to access MG Membership, Referrals, Wallets, Withdrawals &amp; Level Tracking.
+                Sign in once with your Magizh Shopping account to directly access MG Membership, Referrals, Wallets, Withdrawals &amp; Level Tracking.
               </p>
               <button
                 type="button"
@@ -388,11 +400,12 @@ export default function App() {
         }
         return (
           <MgMembershipPortal
-            shoppingUser={currentUser}
+            shoppingUser={activeShoppingUser}
             initialSponsorCode={pendingSponsorCode}
             onNavigateShopping={() => navigateTo('home')}
           />
         );
+      }
       case 'account':
         return (
           <CustomerAccount

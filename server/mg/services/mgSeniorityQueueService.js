@@ -1,4 +1,5 @@
 import { getDb, persistDatabase } from '../../db.js';
+import { mgCommissionService } from './mgCommissionService.js';
 
 export const mgSeniorityQueueService = {
   // ---------------------------------------------------------------------------
@@ -589,6 +590,7 @@ export const mgSeniorityQueueService = {
     ]);
 
     // Handle Option A (Next Level Upgrade) vs Option B (Close Current Level)
+    let upgradeCommissions = null;
     if (req.chosen_option === 'OPTION_A_UPGRADE') {
       const nextLvlNum = req.current_level + 1;
       const userRes = db.exec('SELECT id FROM mg_members WHERE member_id = ?', [req.member_id]);
@@ -601,12 +603,27 @@ export const mgSeniorityQueueService = {
         this.assignSequentialSeniority(nextLvlNum, req.member_id, userId, nowIso);
         try { db.run('UPDATE mg_members SET mg_level = ? WHERE id = ?', [nextLvlNum, userId]); } catch (_) {}
       }
+
+      // Level Upgrade Upline Shopping Cash Commission (Configurable L1–L4, Approved Upgrade Fee Base)
+      const approvedUpgradeFee = Number(req.next_level_upgrade_amount) || 0;
+      if (approvedUpgradeFee > 0) {
+        try {
+          upgradeCommissions = mgCommissionService.distributeLevelUpgradeCommission(
+            requestCode,
+            req.member_id,
+            approvedUpgradeFee,
+            { inTransaction: false }
+          );
+        } catch (commErr) {
+          console.error('[Seniority Engine] Level Upgrade Shopping Cash Commission error:', commErr.message);
+        }
+      }
     } else if (req.chosen_option === 'OPTION_B_CLOSE') {
       db.run("UPDATE mg_member_seniority_queue SET queue_status = 'CLOSED' WHERE member_id = ? AND level_number = ?", [req.member_id, req.current_level]);
     }
 
     persistDatabase();
-    return { success: true, requestCode, utr, status: 'PAID' };
+    return { success: true, requestCode, utr, status: 'PAID', upgradeCommissions };
   },
 
   // ---------------------------------------------------------------------------

@@ -383,13 +383,17 @@ export const DEFAULT_GUEST_USER: User = {
 export const StorageService = {
   // --- Dedicated Portal Sessions (Strict Role Separation) ---
 
-  // 1. Customer Session
+  // 1. Customer Session (Unified single session: never let guest placeholder shadow a logged-in user)
   getCustomerUser(): User {
-    const user = getStorage<User | null>(PORTAL_KEYS.CUSTOMER_USER, null) || getStorage<User | null>(KEYS.CURRENT_USER, null);
-    if (!user || user.isGuest) {
-      return DEFAULT_GUEST_USER;
+    const portalUser = getStorage<User | null>(PORTAL_KEYS.CUSTOMER_USER, null);
+    if (portalUser && portalUser.id && !portalUser.isGuest && portalUser.id !== 'cust-guest') {
+      return portalUser;
     }
-    return user;
+    const currentUser = getStorage<User | null>(KEYS.CURRENT_USER, null);
+    if (currentUser && currentUser.id && !currentUser.isGuest && currentUser.id !== 'cust-guest') {
+      return currentUser;
+    }
+    return DEFAULT_GUEST_USER;
   },
 
   setCustomerUser(user: User): void {
@@ -508,22 +512,27 @@ export const StorageService = {
 
   // Generic backward compatibility methods
   getCurrentUser(): User {
-    const user = getStorage<User | null>(KEYS.CURRENT_USER, null) || getStorage<User | null>(PORTAL_KEYS.CUSTOMER_USER, null);
-    if (!user || user.isGuest) {
-      return DEFAULT_GUEST_USER;
+    const currentUser = getStorage<User | null>(KEYS.CURRENT_USER, null);
+    if (currentUser && currentUser.id && !currentUser.isGuest && currentUser.id !== 'cust-guest') {
+      return currentUser;
     }
-    return user;
+    const portalUser = getStorage<User | null>(PORTAL_KEYS.CUSTOMER_USER, null);
+    if (portalUser && portalUser.id && !portalUser.isGuest && portalUser.id !== 'cust-guest') {
+      return portalUser;
+    }
+    return DEFAULT_GUEST_USER;
   },
 
   isAuthenticated(): boolean {
     const user = this.getCurrentUser();
-    return Boolean(user && user.id && !user.isGuest);
+    return Boolean(user && user.id && !user.isGuest && user.id !== 'cust-guest');
   },
 
   setCurrentUser(user: User): void {
     setStorage(KEYS.CURRENT_USER, user);
-    if (user && !user.isGuest) {
+    if (user && user.id && !user.isGuest && user.id !== 'cust-guest') {
       setStorage(PORTAL_KEYS.CUSTOMER_USER, user);
+      emit('customerUserChanged', user);
     }
     emit('currentUserChanged', user);
   },

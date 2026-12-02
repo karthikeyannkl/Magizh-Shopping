@@ -193,22 +193,65 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
   const [pendingOrderRef, setPendingOrderRef] = useState('');
   const [upiUtrError, setUpiUtrError] = useState<string | null>(null);
 
-  // Shopping Cash Wallet State & Mutual Exclusion
+  // Shopping Cash & MG Unified Wallet State & Mutual Exclusion
   const [shoppingCashWallet, setShoppingCashWallet] = useState<{ availableBalance: number }>({ availableBalance: 0 });
   const [useShoppingCash, setUseShoppingCash] = useState(false);
+  const [mgWalletPreview, setMgWalletPreview] = useState<{
+    isMgMember: boolean;
+    memberId?: string;
+    membershipStatus?: string;
+    shoppingCashBalance: number;
+    mgCoinBalance: number;
+    maxShoppingCashAllowed: number;
+    maxMgCoinAllowed: number;
+  } | null>(null);
 
   useEffect(() => {
-    if (currentUser?.id) {
-      fetch(`/api/wallet/shopping-cash/${encodeURIComponent(currentUser.id)}`)
+    if (currentUser?.id && !currentUser.isGuest && currentUser.id !== 'cust-guest') {
+      // Load authoritative MG Member Unified Wallets first (fallback to legacy wallet for non-members)
+      fetch(
+        `/api/mg/checkout/wallet-preview/${encodeURIComponent(currentUser.id)}?subtotal=${eligibleAmount}&delivery=${deliveryCharge}`
+      )
         .then((r) => r.json())
-        .then((d) => {
-          if (d.success && d.wallet) {
-            setShoppingCashWallet(d.wallet);
+        .then((mgData) => {
+          if (mgData.success && mgData.isMgMember) {
+            setMgWalletPreview(mgData);
+            setShoppingCashWallet({ availableBalance: Number(mgData.shoppingCashBalance) || 0 });
+            setCoinAccount((prev) => ({
+              ...prev,
+              customerId: currentUser.id,
+              availableBalance: Number(mgData.mgCoinBalance) || 0,
+            }));
+          } else {
+            setMgWalletPreview({
+              isMgMember: false,
+              shoppingCashBalance: 0,
+              mgCoinBalance: 0,
+              maxShoppingCashAllowed: 0,
+              maxMgCoinAllowed: 0,
+            });
+            fetch(`/api/wallet/shopping-cash/${encodeURIComponent(currentUser.id)}`)
+              .then((r) => r.json())
+              .then((d) => {
+                if (d.success && d.wallet) {
+                  setShoppingCashWallet(d.wallet);
+                }
+              })
+              .catch(() => {});
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          fetch(`/api/wallet/shopping-cash/${encodeURIComponent(currentUser.id)}`)
+            .then((r) => r.json())
+            .then((d) => {
+              if (d.success && d.wallet) {
+                setShoppingCashWallet(d.wallet);
+              }
+            })
+            .catch(() => {});
+        });
     }
-  }, [currentUser?.id]);
+  }, [currentUser?.id, eligibleAmount, deliveryCharge]);
 
   // Recalculate if values change
   useEffect(() => {
@@ -1095,6 +1138,52 @@ export const CheckoutFlow: React.FC<CheckoutFlowProps> = ({
                 </span>
               </div>
             </div>
+
+            {/* MG Member Live Wallet Checkout Summary */}
+            {mgWalletPreview?.isMgMember && (
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 text-[11px] space-y-1.5">
+                <div className="flex items-center justify-between border-b border-emerald-200/80 pb-1">
+                  <span className="font-black text-emerald-900 uppercase tracking-tight">
+                    MG Member Wallet Summary
+                  </span>
+                  <span className="font-mono font-black text-[10px] bg-emerald-700 text-white px-2 py-0.5 rounded-full">
+                    {mgWalletPreview.memberId}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Shopping Cash Balance:</span>
+                  <strong className="font-mono text-emerald-800">₹{shoppingCashAvailable.toLocaleString()}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">MG Coin Balance:</span>
+                  <strong className="font-mono text-amber-800">{coinAccount.availableBalance.toLocaleString()} Coins</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Selected Wallet:</span>
+                  <strong className="text-darkbrown-900">
+                    {useShoppingCash
+                      ? 'Shopping Cash Wallet'
+                      : coinDiscountAmount > 0
+                        ? 'MG Coin Wallet'
+                        : 'None (Direct UPI)'}
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-600">Eligible Wallet Discount:</span>
+                  <strong className="font-mono text-emerald-700">
+                    -₹{(useShoppingCash ? shoppingCashDeduction : coinDiscountAmount).toLocaleString()}
+                  </strong>
+                </div>
+                <div className="flex justify-between border-t border-emerald-200/70 pt-1">
+                  <span className="text-gray-600">Remaining Wallet Balance:</span>
+                  <strong className="font-mono text-darkbrown-900">
+                    {useShoppingCash
+                      ? `₹${Math.max(0, shoppingCashAvailable - shoppingCashDeduction).toLocaleString()} Cash`
+                      : `${Math.max(0, coinAccount.availableBalance - coinDiscountAmount).toLocaleString()} Coins`}
+                  </strong>
+                </div>
+              </div>
+            )}
 
             {/* Estimated Reward Coins Pill */}
             <div className="bg-gradient-to-r from-b5-50 to-amber-50 border border-b5-200 rounded-xl p-2.5 text-xs flex items-center gap-2">

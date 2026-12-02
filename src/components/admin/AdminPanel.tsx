@@ -104,7 +104,15 @@ export const AdminPanel: React.FC = () => {
   const [activeSidebarTab, setActiveSidebarTab] = useState<AdminTab>(() => {
     if (typeof window !== 'undefined') {
       const param = new URLSearchParams(window.location.search).get('tab');
-      if (param && ['dashboard', 'orders', 'membership', 'leveltracking', 'products', 'categories', 'gallery', 'customers', 'coins', 'payments', 'partners', 'partnerPayments', 'inventory', 'reports', 'settings', 'database'].includes(param)) {
+      const allowedTabs = [
+        'dashboard', 'orders', 'membership', 'leveltracking',
+        'mg_dashboard', 'mg_approvals', 'mg_members', 'mg_referrals',
+        'mg_levels', 'mg_seniority', 'mg_incentives', 'mg_wallets',
+        'mg_withdrawals', 'mg_bank_details', 'mg_reports_settings',
+        'products', 'categories', 'gallery', 'banners', 'customers',
+        'coins', 'payments', 'partners', 'inventory', 'reports', 'settings', 'database'
+      ];
+      if (param && allowedTabs.includes(param)) {
         return param as AdminTab;
       }
     }
@@ -3476,10 +3484,13 @@ export const AdminPanel: React.FC = () => {
         </div>
       )}
 
-      {/* 1.5. INTEGRATED MG MEMBERSHIP MANAGEMENT CONSOLE (PROJECT B UNIFIED) */}
-      {(activeSidebarTab === 'membership' || activeSidebarTab === 'leveltracking') && (
+      {/* 1.5. INTEGRATED MG MEMBERSHIP MANAGEMENT CONSOLE (PROJECT B UNIFIED – 11 SIDEBAR SUBMENUS) */}
+      {(activeSidebarTab.startsWith('mg_') || activeSidebarTab === 'membership' || activeSidebarTab === 'leveltracking') && (
         <div className="animate-in fade-in duration-150">
-          <MgAdminConsole />
+          <MgAdminConsole
+            activeSection={activeSidebarTab}
+            onSelectSection={handleSelectSidebarTab}
+          />
         </div>
       )}
 

@@ -23,12 +23,11 @@ import { MembershipActivation } from './MgMembershipActivation';
 import { ReferralHub } from './MgReferralHub';
 import { WalletsRewards } from './MgWalletsRewards';
 import { MgLevelTracking } from './MgLevelTracking';
-import { MgMultiPlanHub } from './MgMultiPlanHub';
 
 interface MgMembershipPortalProps {
   shoppingUser: ShoppingUser;
   initialSponsorCode?: string;
-  initialSubTab?: 'plans' | 'membership' | 'wallets' | 'leveltracking';
+  initialSubTab?: 'membership' | 'wallets' | 'leveltracking';
   initialWalletFilter?: 'ALL' | 'SHOPPING_CASH' | 'MG_COIN' | 'WITHDRAWAL_CASH';
   onNavigateShopping: () => void;
 }
@@ -36,20 +35,18 @@ interface MgMembershipPortalProps {
 export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
   shoppingUser,
   initialSponsorCode = '',
-  initialSubTab = 'plans',
+  initialSubTab = 'membership',
   initialWalletFilter = 'ALL',
   onNavigateShopping
 }) => {
   const [mgMember, setMgMember] = useState<MgMemberProfile | null>(null);
   const [incomeSummary, setIncomeSummary] = useState<IncomeDisplaySummary | null>(null);
   const [isLoadingBridge, setIsLoadingBridge] = useState(true);
-  const [activeTab, setActiveTab] = useState<'plans' | 'membership' | 'wallets' | 'leveltracking'>(
-    initialSubTab === 'membership' ? 'plans' : initialSubTab
-  );
+  const [activeTab, setActiveTab] = useState<'membership' | 'wallets' | 'leveltracking'>(initialSubTab);
 
   useEffect(() => {
     if (initialSubTab) {
-      setActiveTab(initialSubTab === 'membership' ? 'plans' : initialSubTab);
+      setActiveTab(initialSubTab);
     }
   }, [initialSubTab, initialWalletFilter]);
 
@@ -518,21 +515,8 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
         </div>
       )}
 
-      {/* 4 MAIN MG MEMBERSHIP SUB-TABS (MULTI-PLAN + PRESERVED STARTER TABS) */}
+      {/* 3 MAIN MG MEMBERSHIP SUB-TABS */}
       <div className="flex items-center gap-2 overflow-x-auto border-b border-cream-200 pb-3">
-        <button
-          type="button"
-          onClick={() => setActiveTab('plans')}
-          className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-black whitespace-nowrap transition-all ${
-            activeTab === 'plans'
-              ? 'bg-amber-600 text-white shadow-md'
-              : 'bg-white text-darkbrown-800 hover:bg-cream-100 border border-cream-200'
-          }`}
-        >
-          <Sparkles className="w-4 h-4 text-amber-200" />
-          <span>1. Membership Plans</span>
-        </button>
-
         <button
           type="button"
           onClick={() => setActiveTab('membership')}
@@ -543,7 +527,7 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
           }`}
         >
           <Crown className="w-4 h-4 text-amber-400" />
-          <span>2. Starter &amp; Referrals</span>
+          <span>1. Membership &amp; Referrals</span>
         </button>
 
         <button
@@ -556,7 +540,7 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
           }`}
         >
           <Wallet className="w-4 h-4 text-amber-400" />
-          <span>3. Wallets &amp; Withdrawal</span>
+          <span>2. Wallets &amp; Withdrawal</span>
         </button>
 
         <button
@@ -564,26 +548,16 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
           onClick={() => setActiveTab('leveltracking')}
           className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-black whitespace-nowrap transition-all ${
             activeTab === 'leveltracking'
-              ? 'bg-darkbrown-900 text-amber-400 shadow-md'
+              ? 'bg-amber-600 text-white shadow-md'
               : 'bg-white text-darkbrown-800 hover:bg-cream-100 border border-cream-200'
           }`}
         >
-          <TrendingUp className="w-4 h-4 text-amber-400" />
-          <span>4. Starter Level Tracking</span>
+          <TrendingUp className="w-4 h-4 text-amber-200" />
+          <span>3. Level Tracking</span>
         </button>
       </div>
 
-      {/* SUB-TAB 1: MULTI-PLAN MEMBERSHIP HUB */}
-      {activeTab === 'plans' && (
-        <MgMultiPlanHub
-          memberId={mgMember.member_id}
-          shoppingUser={shoppingUser}
-          onRefreshParent={loadBridgeStatus}
-          onOpenWallets={() => setActiveTab('wallets')}
-        />
-      )}
-
-      {/* SUB-TAB 2: STARTER MEMBERSHIP ACTIVATION + REFERRAL HUB */}
+      {/* SUB-TAB 1: MEMBERSHIP ACTIVATION + REFERRAL HUB */}
       {activeTab === 'membership' && (
         <div className="space-y-6">
           <MembershipActivation user={mgMember} onActivated={loadBridgeStatus} />

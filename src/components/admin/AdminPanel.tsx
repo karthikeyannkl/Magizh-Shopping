@@ -75,7 +75,7 @@ import {
   Order,
   CoinRuleConfig,
   ManualCoinRequest,
-  MgCoinTransaction,
+  B5Transaction,
   Coupon,
   AuditLog,
   PartnerLocalTransaction,
@@ -144,7 +144,7 @@ export const AdminPanel: React.FC = () => {
   );
   const [coupons, setCoupons] = useState<Coupon[]>(StorageService.getCoupons());
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(StorageService.getAuditLogs());
-  const [ledger, setLedger] = useState<MgCoinTransaction[]>(StorageService.getCoinTransactions());
+  const [ledger, setLedger] = useState<B5Transaction[]>(StorageService.getCoinTransactions());
 
   // Partner Applications & In-Store POS Bills State
   const [partnerApplications, setPartnerApplications] = useState<any[]>([]);
@@ -253,6 +253,7 @@ export const AdminPanel: React.FC = () => {
   const [isRestoringTest, setIsRestoringTest] = useState(false);
   const [testRestoreReport, setTestRestoreReport] = useState<any | null>(null);
   const [backupActionNotice, setBackupActionNotice] = useState<string | null>(null);
+  const [b5CloudStatus, setB5CloudStatus] = useState<any | null>(null);
 
   // Customer Directory State (Part 4)
   const [adminCustomers, setAdminCustomers] = useState<any[]>([]);
@@ -640,10 +641,12 @@ export const AdminPanel: React.FC = () => {
     Promise.all([
       fetch('/api/admin/backups/status', { headers }).then((r) => r.json()).catch(() => ({})),
       fetch('/api/admin/backups', { headers }).then((r) => r.json()).catch(() => ({})),
-    ]).then(([statusRes, listRes]) => {
+      fetch('/api/b5-cloud/status').then((r) => r.json()).catch(() => ({})),
+    ]).then(([statusRes, listRes, cloudRes]) => {
       setIsLoadingBackups(false);
       if (statusRes.success) setBackupStatus(statusRes.status);
       if (listRes.success && Array.isArray(listRes.backups)) setBackupsList(listRes.backups);
+      if (cloudRes.success) setB5CloudStatus(cloudRes);
     });
   };
 
@@ -1220,8 +1223,8 @@ export const AdminPanel: React.FC = () => {
       isBestSeller: false,
       isNewArrival: true,
       isPremium: false,
-      mgRewardPercentage: 5,
-      mgCoinRedemptionPercentage: 20,
+      b5RewardPercentage: 5,
+      b5CoinRedemptionPercentage: 20,
     };
     setEditingProduct(newProd);
     setIsProductModalOpen(true);
@@ -1475,7 +1478,7 @@ export const AdminPanel: React.FC = () => {
       sku: 'MAG-NOOD-MAIN',
       barcode: '8901234567890',
       status: 'active',
-      mgRewardPercentage: 5,
+      b5RewardPercentage: 5,
     };
     StorageService.saveProduct(sampleP);
     const retrievedP = StorageService.getProductById(sampleP.id);
@@ -3213,7 +3216,7 @@ export const AdminPanel: React.FC = () => {
                       Final Payable: ₹{ord.finalPayableAmount}
                     </span>
                     {ord.coinsRedeemed > 0 && (
-                      <span className="text-mgcoin-700 text-[11px] font-bold">
+                      <span className="text-b5-700 text-[11px] font-bold">
                         (-{ord.coinsRedeemed} MG Coins Applied)
                       </span>
                     )}
@@ -3251,7 +3254,7 @@ export const AdminPanel: React.FC = () => {
                       )}
                       {ord.coinsRedeemed > 0 && (
                         <div>
-                          <div className="flex justify-between text-mgcoin-800 font-bold">
+                          <div className="flex justify-between text-b5-800 font-bold">
                             <span>MG Coins Discount:</span>
                             <span className="font-mono">-₹{ord.coinDiscountAmount || ord.coinsRedeemed} ({ord.coinsRedeemed} Coins)</span>
                           </div>
@@ -3260,7 +3263,7 @@ export const AdminPanel: React.FC = () => {
                               {ord.productCoinRedemptions.map((pcr, i) => (
                                 <div key={i} className="flex justify-between">
                                   <span className="truncate max-w-[170px]">{pcr.productName} ({pcr.percentage}%):</span>
-                                  <span className="font-mono font-bold text-mgcoin-700">-{pcr.coinsRedeemed} Coins</span>
+                                  <span className="font-mono font-bold text-b5-700">-{pcr.coinsRedeemed} Coins</span>
                                 </div>
                               ))}
                             </div>
@@ -3637,7 +3640,7 @@ export const AdminPanel: React.FC = () => {
                             </span>
                           )}
                           {discountPercent > 0 && (
-                            <span className="text-mgcoin-700 font-bold text-[10px]">
+                            <span className="text-b5-700 font-bold text-[10px]">
                               {discountPercent}% OFF
                             </span>
                           )}
@@ -3668,7 +3671,7 @@ export const AdminPanel: React.FC = () => {
                       </div>
                       <div className="flex justify-between text-[10px] text-gray-500 font-mono">
                         <span>SKU: {p.sku || 'N/A'}</span>
-                        <span>MG: {p.mgRewardPercentage || 5}%</span>
+                        <span>MG: {p.b5RewardPercentage || 5}%</span>
                       </div>
                     </div>
                   </div>
@@ -3956,7 +3959,7 @@ export const AdminPanel: React.FC = () => {
                 });
                 setIsBannerModalOpen(true);
               }}
-              className="px-3.5 py-2 bg-mgcoin-600 hover:bg-mgcoin-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
+              className="px-3.5 py-2 bg-b5-600 hover:bg-b5-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add New Banner</span>
@@ -4043,7 +4046,7 @@ export const AdminPanel: React.FC = () => {
             <div className="border-b border-cream-200 pb-3 flex justify-between items-center">
               <div>
                 <h2 className="text-sm font-extrabold text-darkbrown-900 flex items-center gap-2">
-                  <Coins className="w-4 h-4 text-mgcoin-700" />
+                  <Coins className="w-4 h-4 text-b5-700" />
                   <span>Customer MG Coin Credit Requests</span>
                 </h2>
                 <p className="text-xs text-gray-500">
@@ -4125,9 +4128,9 @@ export const AdminPanel: React.FC = () => {
                           <strong className="text-darkbrown-900">Reason:</strong> "{req.reason}"
                         </p>
 
-                        {req.mgMemberRefId && (
+                        {req.b5Id && (
                           <p className="text-[11px] text-gray-600 font-mono">
-                            <strong className="text-darkbrown-800">MG Member ID Reference:</strong> {req.mgMemberRefId}{' '}
+                            <strong className="text-darkbrown-800">MG Member ID Reference:</strong> {req.b5Id}{' '}
                             <span className="text-gray-400">(Manual verification only)</span>
                           </p>
                         )}
@@ -4256,7 +4259,7 @@ export const AdminPanel: React.FC = () => {
               </div>
               <button
                 onClick={handleSaveCoinRules}
-                className="px-4 py-2 bg-mgcoin-600 hover:bg-mgcoin-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
+                className="px-4 py-2 bg-b5-600 hover:bg-b5-700 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>Save Coin Rules</span>
@@ -5383,19 +5386,23 @@ export const AdminPanel: React.FC = () => {
               </p>
             </div>
 
-            {/* Card 4: MG Unified Ledger Architecture */}
+            {/* Card 4: MG Cloud Sync Gateway */}
             <div className="bg-cream-50/70 rounded-2xl border border-cream-300 p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">MG Unified Ledger</span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full border bg-emerald-100 text-emerald-800 border-emerald-300">
-                  STANDALONE ACTIVE
+                <span className="text-[10px] font-black uppercase tracking-wider text-gray-500">MG Cloud Gateway</span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  b5CloudStatus?.configured
+                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                    : 'bg-blue-100 text-blue-800 border-blue-300'
+                }`}>
+                  {b5CloudStatus?.configured ? 'CONNECTED' : 'STANDALONE'}
                 </span>
               </div>
               <div className="text-xs font-bold text-darkbrown-900">
                 1 Coin = ₹1 (50% Cap)
               </div>
               <p className="text-[11px] text-gray-600 leading-tight">
-                Independent MG SQLite database architecture strictly enforced. Zero external legacy dependencies.
+                Separate database architecture strictly enforced. Zero silent fallback in production.
               </p>
             </div>
           </div>
@@ -5980,11 +5987,11 @@ export const AdminPanel: React.FC = () => {
                     type="number"
                     min="0"
                     max="100"
-                    value={editingProduct.mgRewardPercentage !== undefined ? editingProduct.mgRewardPercentage : 5}
+                    value={editingProduct.b5RewardPercentage !== undefined ? editingProduct.b5RewardPercentage : 5}
                     onChange={(e) =>
                       setEditingProduct({
                         ...editingProduct,
-                        mgRewardPercentage: Number(e.target.value),
+                        b5RewardPercentage: Number(e.target.value),
                       })
                     }
                     className="w-full p-2 bg-cream-50/50 border border-cream-300 rounded-xl font-bold"
@@ -6002,11 +6009,11 @@ export const AdminPanel: React.FC = () => {
                     type="number"
                     min="0"
                     max="100"
-                    value={editingProduct.mgCoinRedemptionPercentage !== undefined ? editingProduct.mgCoinRedemptionPercentage : 20}
+                    value={editingProduct.b5CoinRedemptionPercentage !== undefined ? editingProduct.b5CoinRedemptionPercentage : 20}
                     onChange={(e) =>
                       setEditingProduct({
                         ...editingProduct,
-                        mgCoinRedemptionPercentage: Number(e.target.value),
+                        b5CoinRedemptionPercentage: Number(e.target.value),
                       })
                     }
                     className="w-full p-2 bg-cream-50/50 border border-emerald-300 rounded-xl font-black text-emerald-900"
@@ -6454,7 +6461,7 @@ export const AdminPanel: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-mgcoin-600 hover:bg-mgcoin-700 text-white rounded-xl font-extrabold"
+                  className="px-5 py-2 bg-b5-600 hover:bg-b5-700 text-white rounded-xl font-extrabold"
                 >
                   Save Banner
                 </button>

@@ -7,6 +7,7 @@ import { mgSeniorityQueueService } from './services/mgSeniorityQueueService.js';
 import { mgWalletService } from './services/mgWalletService.js';
 import { memberBankService } from './services/memberBankService.js';
 import { mgCommissionService } from './services/mgCommissionService.js';
+import { mgMultiPlanService } from './services/mgMultiPlanService.js';
 
 export const mgApiRouter = express.Router();
 
@@ -25,6 +26,15 @@ export function buildIncomeDisplaySummary(memberId, walletsObj = null) {
       levelIncentiveIncome = Number(overview.balances?.approvedIncentive || 0);
       currentLevelEligibility = overview.currentLevelEligibility || null;
       currentLevel = overview.currentLevelEligibility?.levelNumber || 1;
+    }
+    // Include approved unpaid slot incentives across all multi-plan enrollments (never double-counting backfilled Starter)
+    const db = getDb();
+    if (db) {
+      const mpSum = db.exec(
+        "SELECT COALESCE(SUM(incentive_amount), 0) FROM mg_plan_slot_records WHERE UPPER(member_id) = ? AND admin_review_status = 'APPROVED' AND payment_status != 'CASH_PAID'",
+        [cleanId]
+      )[0]?.values[0]?.[0] || 0;
+      levelIncentiveIncome = Math.max(levelIncentiveIncome, Number(mpSum || 0));
     }
   } catch (_) {}
 
@@ -379,11 +389,110 @@ mgApiRouter.get('/user/verify-for-adjustment/:memberId', requireUnifiedAdminAuth
 mgApiRouter.get('/admin/dashboard-stats', requireUnifiedAdminAuth, (req, res) => {
   try {
     const db = getDb();
-    const totalMembers = db.exec("SELECT COUNT(*) FROM mg_members WHERE member_id != 'MG00000'")[0]?.values[0]?.[0] || 0;
-    const activeMembers = db.exec("SELECT COUNT(*) FROM mg_members WHERE membership_status = 'ACTIVE' AND member_id != 'MG00000'")[0]?.values[0]?.[0] || 0;
-    const pendingApps = db.exec("SELECT COUNT(*) FROM mg_membership_applications WHERE status = 'PENDING'")[0]?.values[0]?.[0] || 0;
-    const pendingWithdrawals = db.exec("SELECT COUNT(*) FROM mg_incentive_withdrawal_requests WHERE cash_paid_status = 'UNPAID'")[0]?.values[0]?.[0] || 0;
+    const totalMembers = Number(db.exec("SELECT COUNT(*) FROM mg_members WHERE member_id != 'MG00000'")[0]?.values[0]?.[0] || 0);
+    const activeMembers = Number(db.exec("SELECT COUNT(*) FROM mg_members WHERE membership_status = 'ACTIVE' AND member_id != 'MG00000'")[0]?.values[0]?.[0] || 0);
+    const pendingApps = Number(db.exec("SELECT COUNT(*) FROM mg_membership_applications WHERE status = 'PENDING'")[0]?.values[0]?.[0] || 0);
+    const legacyPendingWithdrawals = Number(db.exec("SELECT COUNT(*) FROM mg_incentive_withdrawal_requests WHERE cash_paid_status = 'UNPAID'")[0]?.values[0]?.[0] || 0);
     const solvency = mgSeniorityQueueService.getSolvencyOverview();
+
+    // Real wallet liability totals directly from mg_unified_wallets
+    const walletRow = db.exec(`
+      SELECT
+        ROUND(COALESCE(SUM(shopping_cash_balance), 0), 2),
+        ROUND(COALESCE(SUM(mg_coin_balance), 0), 2),
+        ROUND(COALESCE(SUM(withdrawal_cash_balance), 0), 2)
+      FROM mg_unified_wallets
+    `)[0]?.values[0] || [0, 0, 0];
+
+    // Real Multi-Plan & Consolidated statistics directly from Multi-Plan tables
+    const plansList = mgMultiPlanService.listPlans({ includeInactive: true });
+    const planPendingWithdrawals = Number(
+      db.exec("SELECT COUNT(*) FROM mg_plan_upgrade_requests WHERE cash_paid_status = 'UNPAID'")[0]?.values[0]?.[0] || 0
+    );
+
+    const planBreakdown = plansList.map((p) => {
+      const feesCollected = Number(
+        db.exec(
+          "SELECT ROUND(COALESCE(SUM(joining_amount), 0), 2) FROM mg_member_plan_enrollments WHERE plan_id = ? AND payment_status = 'APPROVED'",
+          [p.plan_id]
+        )[0]?.values[0]?.[0] || 0
+      );
+      const slotsOpened = Number(
+        db.exec('SELECT COUNT(*) FROM mg_plan_slot_records WHERE plan_id = ?', [p.plan_id])[0]?.values[0]?.[0] || 0
+      );
+      const slotIncentiveApproved = Number(
+        db.exec(
+          "SELECT ROUND(COALESCE(SUM(incentive_amount), 0), 2) FROM mg_plan_slot_records WHERE plan_id = ? AND admin_review_status = 'APPROVED' AND payment_status != 'CASH_PAID'",
+          [p.plan_id]
+        )[0]?.values[0]?.[0] || 0
+      );
+      const slotIncentivePaid = Number(
+        db.exec(
+          "SELECT ROUND(COALESCE(SUM(incentive_amount), 0), 2) FROM mg_plan_slot_records WHERE plan_id = ? AND payment_status = 'CASH_PAID'",
+          [p.plan_id]
+        )[0]?.values[0]?.[0] || 0
+      );
+      const planRefCredited = Number(
+        db.exec(
+          "SELECT ROUND(COALESCE(SUM(commission_amount), 0), 2) FROM mg_plan_referral_attributions WHERE plan_id = ? AND commission_status IN ('CREDITED', 'PAID')",
+          [p.plan_id]
+        )[0]?.values[0]?.[0] || 0
+      );
+      const totalEnrollments = Number(
+        db.exec('SELECT COUNT(*) FROM mg_member_plan_enrollments WHERE plan_id = ?', [p.plan_id])[0]?.values[0]?.[0] || 0
+      );
+      const graceCount = Number(
+        db.exec("SELECT COUNT(*) FROM mg_member_plan_enrollments WHERE plan_id = ? AND enrollment_status = 'GRACE_PERIOD'", [p.plan_id])[0]?.values[0]?.[0] || 0
+      );
+
+      return {
+        planId: p.plan_id,
+        planCode: p.plan_code,
+        planName: p.plan_name,
+        status: p.status,
+        joiningAmount: Number(p.joining_amount),
+        totalEnrollments,
+        activeMembers: Number(p.stats?.activeMembers || 0),
+        graceMembers: graceCount,
+        pendingApprovals: Number(p.stats?.pendingApprovals || 0),
+        expiredMembers: Number(p.stats?.expiredMembers || 0),
+        feesCollected,
+        slotsOpened,
+        slotIncentiveApproved,
+        slotIncentivePaid,
+        referralCommissionCredited: planRefCredited,
+      };
+    });
+
+    const multiPlanTotals = planBreakdown.reduce(
+      (acc, r) => {
+        acc.totalEnrollments += r.totalEnrollments;
+        acc.activeEnrollments += r.activeMembers;
+        acc.graceEnrollments += r.graceMembers;
+        acc.pendingPlanApprovals += r.pendingApprovals;
+        acc.expiredEnrollments += r.expiredMembers;
+        acc.totalPlanFeesCollected = Math.round((acc.totalPlanFeesCollected + r.feesCollected) * 100) / 100;
+        acc.totalPlanSlotsOpened += r.slotsOpened;
+        acc.totalPlanSlotIncentiveApproved = Math.round((acc.totalPlanSlotIncentiveApproved + r.slotIncentiveApproved) * 100) / 100;
+        acc.totalPlanSlotIncentivePaid = Math.round((acc.totalPlanSlotIncentivePaid + r.slotIncentivePaid) * 100) / 100;
+        acc.totalPlanReferralCredited = Math.round((acc.totalPlanReferralCredited + r.referralCommissionCredited) * 100) / 100;
+        return acc;
+      },
+      {
+        totalPlans: plansList.length,
+        activePlans: plansList.filter((p) => p.status === 'ACTIVE').length,
+        totalEnrollments: 0,
+        activeEnrollments: 0,
+        graceEnrollments: 0,
+        pendingPlanApprovals: 0,
+        expiredEnrollments: 0,
+        totalPlanFeesCollected: 0,
+        totalPlanSlotsOpened: 0,
+        totalPlanSlotIncentiveApproved: 0,
+        totalPlanSlotIncentivePaid: 0,
+        totalPlanReferralCredited: 0,
+      }
+    );
 
     res.json({
       success: true,
@@ -391,9 +500,19 @@ mgApiRouter.get('/admin/dashboard-stats', requireUnifiedAdminAuth, (req, res) =>
         totalMembers,
         activeMembers,
         pendingApplications: pendingApps,
-        pendingWithdrawals,
-        solvency
-      }
+        pendingPlanApprovals: multiPlanTotals.pendingPlanApprovals,
+        pendingWithdrawals: legacyPendingWithdrawals + planPendingWithdrawals,
+        solvency,
+        walletsSummary: {
+          totalShoppingCash: Number(walletRow[0] || 0),
+          totalMgCoins: Number(walletRow[1] || 0),
+          totalWithdrawalCash: Number(walletRow[2] || 0),
+        },
+        multiPlan: {
+          ...multiPlanTotals,
+          planBreakdown,
+        },
+      },
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -781,6 +900,279 @@ mgApiRouter.get('/admin/commissions/ledger', requireUnifiedAdminAuth, (req, res)
     const limit = Number(req.query.limit) || 100;
     const ledger = mgCommissionService.getCommissionLedger({ type, limit });
     res.json({ success: true, ledger });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ===========================================================================
+// 9. MG MULTI-PLAN MEMBERSHIP SYSTEM – USER & PUBLIC ROUTES
+// ===========================================================================
+mgApiRouter.get('/plans', (req, res) => {
+  try {
+    const plans = mgMultiPlanService.listPlans({ includeInactive: false });
+    res.json({ success: true, plans });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/plans/:planId', (req, res) => {
+  try {
+    const plan = mgMultiPlanService.getPlan(req.params.planId);
+    if (!plan) return res.status(404).json({ success: false, error: 'Membership plan not found' });
+    res.json({ success: true, plan });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/member/:memberId/multi-plan-dashboard', (req, res) => {
+  try {
+    const dashboard = mgMultiPlanService.getMemberMultiPlanDashboard(req.params.memberId);
+    if (!dashboard) return res.status(404).json({ success: false, error: 'Member not found' });
+    res.json({ success: true, dashboard });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/plans/enroll', (req, res) => {
+  try {
+    const result = mgMultiPlanService.enrollInPlan(req.body || {});
+    res.status(result.alreadyEnrolled ? 200 : 201).json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/plans/enrollments/:enrollmentId/submit-payment', (req, res) => {
+  try {
+    const result = mgMultiPlanService.submitEnrollmentPayment(req.params.enrollmentId, req.body || {});
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/plans/enrollments/:enrollmentId/renew', (req, res) => {
+  try {
+    const result = mgMultiPlanService.renewPlanEnrollment(req.params.enrollmentId, req.body || {}, 'MEMBER', false);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/plans/upgrade-withdrawal/submit', (req, res) => {
+  try {
+    const result = mgMultiPlanService.submitPlanUpgradeOrWithdrawal(req.body || {});
+    res.status(201).json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// ===========================================================================
+// 10. MG MULTI-PLAN MEMBERSHIP SYSTEM – ADMIN PLAN MANAGEMENT & REPORTS
+// ===========================================================================
+mgApiRouter.get('/admin/plans', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const plans = mgMultiPlanService.listPlans({ includeInactive: true });
+    res.json({ success: true, plans });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/admin/plans', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const plan = mgMultiPlanService.createPlan(req.body || {}, adminId);
+    res.status(201).json({ success: true, plan });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.put('/admin/plans/:planId', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const reason = req.body?.reason || 'Admin Plan Update';
+    const plan = mgMultiPlanService.updatePlan(req.params.planId, req.body || {}, adminId, reason);
+    res.json({ success: true, plan });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/admin/plans/:planId/levels', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const levels = mgMultiPlanService.getPlanLevels(req.params.planId);
+    res.json({ success: true, levels });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.put('/admin/plans/:planId/levels/:levelNumber', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const reason = req.body?.reason || 'Admin Plan Level Rule Update';
+    const level = mgMultiPlanService.upsertPlanLevel(
+      req.params.planId,
+      { ...(req.body || {}), level_number: Number(req.params.levelNumber) },
+      adminId,
+      reason
+    );
+    res.json({ success: true, level });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/admin/plans/:planId/levels', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const reason = req.body?.reason || 'Admin Plan Level Created';
+    const level = mgMultiPlanService.upsertPlanLevel(req.params.planId, req.body || {}, adminId, reason);
+    res.status(201).json({ success: true, level });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/admin/plans/:planId/report', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const report = mgMultiPlanService.getAdminPlanReport(req.params.planId);
+    if (!report) return res.status(404).json({ success: false, error: 'Plan not found' });
+    res.json({ success: true, report });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/admin/plans/:planId/queue/:levelNumber', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const data = mgMultiPlanService.getAdminPlanQueue(req.params.planId, Number(req.params.levelNumber));
+    res.json({ success: true, ...data });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/admin/plan-enrollments', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const planId = req.query.planId ? String(req.query.planId) : null;
+    const status = req.query.status ? String(req.query.status) : null;
+    const enrollments = mgMultiPlanService.getAdminPlanEnrollments({ planId, status });
+    res.json({ success: true, enrollments });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/admin/plan-enrollments/:enrollmentId/approve', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const result = mgMultiPlanService.approveEnrollment(req.params.enrollmentId, adminId, req.body?.notes || '');
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/admin/plan-enrollments/:enrollmentId/reject', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const result = mgMultiPlanService.rejectEnrollment(req.params.enrollmentId, adminId, req.body?.reason || 'Rejected');
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/admin/plan-enrollments/:enrollmentId/renew-approve', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const result = mgMultiPlanService.renewPlanEnrollment(req.params.enrollmentId, req.body || {}, adminId, true);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/admin/plan-enrollments/:enrollmentId/evaluate-expiry', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const enrollment = mgMultiPlanService.evaluateEnrollmentExpiry(
+      req.params.enrollmentId,
+      req.body?.nowOverride || null
+    );
+    if (!enrollment) return res.status(404).json({ success: false, error: 'Enrollment not found' });
+    res.json({ success: true, enrollment });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/admin/plan-upgrades', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const db = getDb();
+    const planId = req.query.planId ? String(req.query.planId) : null;
+    let sql = `
+      SELECT r.*, m.name AS member_name, p.plan_name
+      FROM mg_plan_upgrade_requests r
+      LEFT JOIN mg_members m ON UPPER(m.member_id) = UPPER(r.member_id)
+      LEFT JOIN mg_membership_plans p ON p.plan_id = r.plan_id
+      WHERE 1=1
+    `;
+    const params = [];
+    if (planId && planId !== 'ALL') {
+      sql += ' AND r.plan_id = ?';
+      params.push(planId);
+    }
+    sql += ' ORDER BY r.request_id DESC LIMIT 100';
+    const rs = db.exec(sql, params);
+    const requests = rs[0]
+      ? rs[0].values.map((row) => {
+          const obj = {};
+          rs[0].columns.forEach((c, i) => (obj[c] = row[i]));
+          return obj;
+        })
+      : [];
+    res.json({ success: true, requests });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.post('/admin/plan-upgrades/pay', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const adminId = req.adminSession?.name || req.headers['x-admin-id'] || 'Admin';
+    const { requestCode, utr, remarks } = req.body || {};
+    const result = mgMultiPlanService.recordPlanUpgradePayout(requestCode, utr, adminId, remarks);
+    res.json(result);
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+mgApiRouter.get('/admin/plans-audit', requireUnifiedAdminAuth, (req, res) => {
+  try {
+    const db = getDb();
+    const limit = Number(req.query.limit) || 50;
+    const rs = db.exec(
+      "SELECT * FROM mg_admin_configuration_audit WHERE entity_type IN ('MEMBERSHIP_PLAN', 'PLAN_LEVEL_CONFIG') ORDER BY audit_id DESC LIMIT ?",
+      [limit]
+    );
+    const logs = rs[0]
+      ? rs[0].values.map((row) => {
+          const obj = {};
+          rs[0].columns.forEach((c, i) => (obj[c] = row[i]));
+          return obj;
+        })
+      : [];
+    res.json({ success: true, logs });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

@@ -36,6 +36,7 @@ export type AdminTab =
   | 'membership'
   | 'leveltracking'
   | 'mg_dashboard'
+  | 'mg_plans'
   | 'mg_approvals'
   | 'mg_members'
   | 'mg_referrals'
@@ -94,6 +95,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
 
   const mgSubmenuItems: Array<{ id: AdminTab; label: string; icon: any; badge?: number | string; badgeColor?: string }> = [
     { id: 'mg_dashboard', label: 'MG Dashboard', icon: LayoutDashboard },
+    { id: 'mg_plans', label: 'Plan Management', icon: Crown },
     {
       id: 'mg_approvals',
       label: 'Membership Approvals',

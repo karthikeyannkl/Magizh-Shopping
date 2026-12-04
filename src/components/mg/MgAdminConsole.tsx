@@ -33,6 +33,7 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { StorageService } from '../../services/storage';
+import { MgAdminPlanManager } from './MgAdminPlanManager';
 import {
   MembershipApplication,
   WithdrawalRequest,
@@ -45,6 +46,7 @@ import {
 
 export type MgAdminSubTab =
   | 'dashboard'
+  | 'plans'
   | 'approvals'
   | 'members'
   | 'leveltracking'
@@ -67,6 +69,8 @@ const mapSidebarSectionToSubTab = (section?: string): MgAdminSubTab => {
     case 'mg_dashboard':
     case 'membership':
       return 'dashboard';
+    case 'mg_plans':
+      return 'plans';
     case 'mg_approvals':
       return 'approvals';
     case 'mg_members':
@@ -95,6 +99,7 @@ const mapSidebarSectionToSubTab = (section?: string): MgAdminSubTab => {
 
 const SECTION_LABELS: Record<MgAdminSubTab, string> = {
   dashboard: 'MG Dashboard',
+  plans: 'Plan Management (Multi-Plan)',
   approvals: 'Membership Approvals',
   members: 'Member Management',
   referrals: 'Referral Management',
@@ -753,6 +758,9 @@ export const MgAdminConsole: React.FC<MgAdminConsoleProps> = ({ activeSection, o
             </button>
           </div>
         )}
+
+        {/* TAB 0: MULTI-PLAN MANAGEMENT */}
+        {activeTab === 'plans' && <MgAdminPlanManager />}
 
         {/* TAB 1: DASHBOARD */}
         {activeTab === 'dashboard' && (

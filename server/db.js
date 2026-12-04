@@ -1015,8 +1015,8 @@ export const dbService = {
 
   saveProduct(p) {
     const existing = this.getProductById(p.id);
-    const coinRedemptionPct = p.b5CoinRedemptionPercentage !== undefined && p.b5CoinRedemptionPercentage !== null
-      ? Number(p.b5CoinRedemptionPercentage)
+    const coinRedemptionPct = p.mgCoinRedemptionPercentage !== undefined && p.mgCoinRedemptionPercentage !== null
+      ? Number(p.mgCoinRedemptionPercentage)
       : 20.0;
 
     if (existing) {
@@ -1034,7 +1034,7 @@ export const dbService = {
           p.netWeight || null, p.sku || null, p.barcode || null, p.origin || null,
           JSON.stringify(p.images || []), p.status || 'active',
           p.isBestSeller ? 1 : 0, p.isTodayOffer ? 1 : 0, p.isPremium ? 1 : 0,
-          p.b5RewardPercentage || null, coinRedemptionPct, JSON.stringify(p.variants || []),
+          p.mgRewardPercentage || null, coinRedemptionPct, JSON.stringify(p.variants || []),
           p.id,
         ]
       );
@@ -1048,7 +1048,7 @@ export const dbService = {
           p.netWeight || null, p.sku || null, p.barcode || null, p.origin || null,
           JSON.stringify(p.images || []), p.status || 'active',
           p.isBestSeller ? 1 : 0, p.isTodayOffer ? 1 : 0, p.isPremium ? 1 : 0,
-          p.b5RewardPercentage || null, coinRedemptionPct, JSON.stringify(p.variants || []),
+          p.mgRewardPercentage || null, coinRedemptionPct, JSON.stringify(p.variants || []),
           p.createdAt || new Date().toISOString(),
         ]
       );
@@ -2543,7 +2543,7 @@ export const dbService = {
     this.logAudit(
       'admin',
       adminName,
-      'CREDIT_B5_COINS',
+      'CREDIT_MG_COINS',
       `Credited ${amount} MG Coins to ${user.name} (${user.id}). Balance: ${previousBalance} -> ${newBalance}. Reason: ${reason}`
     );
 
@@ -2575,7 +2575,7 @@ export const dbService = {
         data.customerName || 'Customer',
         data.customerPhone || '',
         data.customerEmail || data.email || '',
-        data.b5Id || '',
+        data.mgMemberRefId || '',
         coins,
         data.reason || 'Manual coin credit request',
         data.requestedBy || data.customerName || 'Customer',
@@ -2607,7 +2607,7 @@ export const dbService = {
       customerName: obj.customer_name,
       customerPhone: obj.customer_phone,
       customerEmail: obj.customer_email || '',
-      b5Id: obj.b5_id || '',
+      mgMemberRefId: obj.b5_id || '',
       coins: obj.coins,
       approvedAmount: obj.approved_amount != null ? obj.approved_amount : undefined,
       reason: obj.reason,
@@ -2645,7 +2645,7 @@ export const dbService = {
         customerName: obj.customer_name,
         customerPhone: obj.customer_phone,
         customerEmail: obj.customer_email || '',
-        b5Id: obj.b5_id || '',
+        mgMemberRefId: obj.b5_id || '',
         coins: obj.coins,
         approvedAmount: obj.approved_amount != null ? obj.approved_amount : undefined,
         reason: obj.reason,
@@ -2935,9 +2935,7 @@ function mapUserRow(cols, row) {
     createdAt: row[cols.indexOf('created_at')],
     status: row[cols.indexOf('status')],
     membershipStatus: cols.indexOf('membership_status') !== -1 ? row[cols.indexOf('membership_status')] : 'INACTIVE',
-    b5MemberId: cols.indexOf('b5_member_id') !== -1 ? row[cols.indexOf('b5_member_id')] : memId,
-    b5Level: cols.indexOf('b5_level') !== -1 ? row[cols.indexOf('b5_level')] : 1,
-    b5Status: cols.indexOf('b5_status') !== -1 ? row[cols.indexOf('b5_status')] : 'ACTIVE',
+    mgLevel: cols.indexOf('b5_level') !== -1 ? row[cols.indexOf('b5_level')] : 1,
     sponsorId: cols.indexOf('sponsor_id') !== -1 ? row[cols.indexOf('sponsor_id')] : null,
     bankName: cols.indexOf('bank_name') !== -1 ? row[cols.indexOf('bank_name')] : '',
     accountNumber: cols.indexOf('account_number') !== -1 ? row[cols.indexOf('account_number')] : '',
@@ -2986,8 +2984,8 @@ function mapProductRow(cols, row) {
     isBestSeller: row[cols.indexOf('is_bestseller')] === 1,
     isTodayOffer: row[cols.indexOf('is_today_offer')] === 1,
     isPremium: row[cols.indexOf('is_premium')] === 1,
-    b5RewardPercentage: row[cols.indexOf('b5_reward_percent')],
-    b5CoinRedemptionPercentage: cols.indexOf('b5_coin_redemption_percentage') !== -1 && row[cols.indexOf('b5_coin_redemption_percentage')] != null ? row[cols.indexOf('b5_coin_redemption_percentage')] : 20.0,
+    mgRewardPercentage: row[cols.indexOf('b5_reward_percent')],
+    mgCoinRedemptionPercentage: cols.indexOf('b5_coin_redemption_percentage') !== -1 && row[cols.indexOf('b5_coin_redemption_percentage')] != null ? row[cols.indexOf('b5_coin_redemption_percentage')] : 20.0,
     partnerShopId: row[cols.indexOf('partner_shop_id')],
     variants: JSON.parse(row[cols.indexOf('variants_json')] || '[]'),
     createdAt: row[cols.indexOf('created_at')],

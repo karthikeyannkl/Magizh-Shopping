@@ -248,6 +248,72 @@ async function main() {
     return `All hooks declared unconditionally before first return; zero hardcoded password re-login or localStorage bypass`;
   });
 
+  // TEST A7: Obsolete B5CoinWalletPage.tsx absent, active MgCoinWalletPage.tsx wired, & Manual MG Coin Request + Admin Approval end-to-end
+  await runTest('A7', 'B5CoinWalletPage.tsx absent, MgCoinWalletPage.tsx active, & Manual MG Coin Request + Admin Approval syncs MG Coin wallet without duplicate credit', async () => {
+    const obsoletePath = path.resolve(process.cwd(), 'src', 'components', 'customer', 'B5CoinWalletPage.tsx');
+    const activePath = path.resolve(process.cwd(), 'src', 'components', 'customer', 'MgCoinWalletPage.tsx');
+    const appCode = fs.readFileSync(path.resolve(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    assert.equal(fs.existsSync(obsoletePath), false, 'Obsolete B5CoinWalletPage.tsx must NOT exist in src/');
+    assert.equal(fs.existsSync(activePath), true, 'Active MgCoinWalletPage.tsx must exist in src/');
+    assert.ok(appCode.includes("from './components/customer/MgCoinWalletPage'"), 'App.tsx must import MgCoinWalletPage');
+    assert.ok(!appCode.includes('B5CoinWalletPage'), 'App.tsx must not reference B5CoinWalletPage');
+
+    // Find an active MG member linked to a shopping user
+    const SQL = await initSqlJs();
+    const db = new SQL.Database(fs.readFileSync(LIVE_DB_PATH));
+    const row = db.exec(
+      "SELECT shopping_user_id, member_id, name, phone, email FROM mg_members WHERE shopping_user_id IS NOT NULL AND shopping_user_id != '' AND membership_status = 'ACTIVE' ORDER BY id DESC LIMIT 1"
+    )[0]?.values[0];
+    db.close();
+    assert.ok(row, 'Expected at least one active linked MG member for manual coin test');
+    const [shopUid, memberId, name, phone, email] = row;
+
+    const beforeDash = await api('GET', `/api/mg/member/${encodeURIComponent(memberId)}/multi-plan-dashboard`);
+    const coinsBefore = Number(beforeDash.data.dashboard.wallets.mgCoinBalance || 0);
+
+    // 1. Submit Manual MG Coin Credit Request with mgMemberRefId
+    const submitRes = await api('POST', '/api/customer/coin-requests', {
+      customerId: shopUid,
+      customerName: name,
+      customerPhone: phone,
+      customerEmail: email,
+      mgMemberRefId: memberId,
+      coins: 25,
+      reason: 'Staging V3.1 Manual MG Coin Verification',
+      requestedBy: name,
+    });
+    assert.equal(submitRes.status, 201, `Manual coin request failed: ${JSON.stringify(submitRes.data)}`);
+    assert.equal(submitRes.data.request.mgMemberRefId, memberId);
+    const reqId = submitRes.data.request.id;
+
+    // 2. Approve via Admin endpoint
+    const approveRes = await api(
+      'POST',
+      `/api/admin/coin-requests/${encodeURIComponent(reqId)}/resolve`,
+      { status: 'approved', adminNotes: 'Verified by Admin Release Test', approvedAmount: 25 },
+      { Authorization: `Bearer ${adminToken}` }
+    );
+    assert.equal(approveRes.status, 200, `Admin coin approval failed: ${JSON.stringify(approveRes.data)}`);
+
+    // 3. Verify authoritative MG Coin balance increased by strictly +25
+    const afterDash = await api('GET', `/api/mg/member/${encodeURIComponent(memberId)}/multi-plan-dashboard`);
+    const coinsAfter = Number(afterDash.data.dashboard.wallets.mgCoinBalance || 0);
+    assert.equal(coinsAfter, coinsBefore + 25, `Expected MG Coins ${coinsBefore + 25}, got ${coinsAfter}`);
+
+    // 4. Duplicate approval MUST be rejected (HTTP 400) with zero extra credit
+    const dupRes = await api(
+      'POST',
+      `/api/admin/coin-requests/${encodeURIComponent(reqId)}/resolve`,
+      { status: 'approved', adminNotes: 'Duplicate replay', approvedAmount: 25 },
+      { Authorization: `Bearer ${adminToken}` }
+    );
+    assert.equal(dupRes.status, 400, 'Duplicate manual coin approval must be blocked');
+    const afterDupDash = await api('GET', `/api/mg/member/${encodeURIComponent(memberId)}/multi-plan-dashboard`);
+    assert.equal(Number(afterDupDash.data.dashboard.wallets.mgCoinBalance || 0), coinsAfter);
+
+    return `B5CoinWalletPage absent; MgCoinWalletPage active; Manual Request ${reqId} (${memberId}) approved: ${coinsBefore} -> ${coinsAfter} Coins; Duplicate replay blocked (400)`;
+  });
+
   const passed = results.filter((r) => r.status === 'PASS').length;
   const failed = results.filter((r) => r.status === 'FAIL').length;
   console.log(`\n======================================================================`);

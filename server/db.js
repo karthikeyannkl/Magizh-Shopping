@@ -2681,6 +2681,52 @@ export const dbService = {
         [newBal, newTotal, req.customerId]
       );
 
+      // Synchronize authoritative MG Unified Wallet when customer is a linked MG Member (idempotent by requestId)
+      try {
+        const cleanRef = (req.mgMemberRefId || '').trim().toUpperCase();
+        const mgLookup = db.exec(
+          "SELECT id, member_id FROM mg_members WHERE shopping_user_id = ? OR UPPER(member_id) = ? LIMIT 1",
+          [req.customerId || '', cleanRef || '__NONE__']
+        );
+        if (mgLookup[0] && mgLookup[0].values[0]) {
+          const [mgUserId, mgMemberId] = mgLookup[0].values[0];
+          const existingTx = db.exec(
+            "SELECT 1 FROM mg_unified_wallet_transactions WHERE reference_id = ? AND category = 'MANUAL_COIN_APPROVAL' LIMIT 1",
+            [requestId]
+          );
+          if (!existingTx[0] || !existingTx[0].values[0]) {
+            db.run(
+              `INSERT INTO mg_unified_wallets (user_id, member_id, shopping_cash_balance, mg_coin_balance, withdrawal_cash_balance, lifetime_earnings, updated_at)
+               VALUES (?, ?, 0.0, ?, 0.0, 0.0, ?)
+               ON CONFLICT(member_id) DO UPDATE SET
+                 mg_coin_balance = mg_coin_balance + ?,
+                 updated_at = ?`,
+              [mgUserId, mgMemberId, amount, now, amount, now]
+            );
+            const balRow = db.exec(
+              "SELECT mg_coin_balance FROM mg_unified_wallets WHERE UPPER(member_id) = ?",
+              [mgMemberId.toUpperCase()]
+            );
+            const mgCoinAfter = Number(balRow[0]?.values[0]?.[0] || amount);
+            db.run(
+              `INSERT INTO mg_unified_wallet_transactions (
+                member_id, wallet_type, type, category, amount, balance_after, reference_id, description, created_at
+              ) VALUES (?, 'MG_COIN', 'CREDIT', 'MANUAL_COIN_APPROVAL', ?, ?, ?, ?, ?)`,
+              [
+                mgMemberId,
+                amount,
+                mgCoinAfter,
+                requestId,
+                `Admin Manual MG Coin Approval (${req.reason || 'Manual Coin Request'})`,
+                now,
+              ]
+            );
+          }
+        }
+      } catch (mgSyncErr) {
+        console.warn('[Manual Coin Sync Warning]', mgSyncErr.message);
+      }
+
       const txId = `TXN-MANUAL-${Date.now()}`;
       this.recordCoinTransaction({
         id: txId,

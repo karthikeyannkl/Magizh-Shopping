@@ -36,6 +36,25 @@ This incremental Multi-Plan Membership V3.1 release enhances the existing **MAGI
 
 > **IMPORTANT:** Always take a full database backup before applying any update. Do NOT deploy to Production without explicit sign-off.
 
+### CRITICAL: Removing Stale Legacy Files If Updating an Existing GitHub Repository
+If you are uploading this package into an **existing GitHub repository** from an earlier pre-V2.2 build, ZIP extraction only adds/overwrites files — it does **NOT** delete stale legacy files. Before committing or deploying, ensure obsolete legacy B5 files are deleted from Git:
+
+```bash
+# Remove obsolete legacy component replaced by src/components/customer/MgCoinWalletPage.tsx
+git rm -f src/components/customer/B5CoinWalletPage.tsx 2>/dev/null || rm -f src/components/customer/B5CoinWalletPage.tsx
+git rm -f server/b5CloudApi.js 2>/dev/null || rm -f server/b5CloudApi.js
+```
+
+> **Recommended:** For the cleanest deployment, extract `MAGIZH_SHOPPING_MULTI_PLAN_COMPLETE_V3_1.zip` into a **brand-new clean directory / repository** (zero stale legacy files), verify `npm ci && npm run build`, then deploy.
+
+### Hosting / AI-Verse Deployment Settings (`magizhgroup.in`)
+- **Runtime:** Node.js 20+
+- **Install Command:** `npm ci`
+- **Build Command:** `npm run build` *(executes `tsc && vite build`, outputs `dist/`)*
+- **Start Command:** `npm start` *(executes `node server/server.js`, binds `0.0.0.0:$PORT`, serves `dist/` at `/` and APIs at `/api/*` + `/api/mg/*`)*
+- **Health Check Path:** `/healthz` or `/api/health`
+- **Domain Mapping:** Map `magizhgroup.in` and `www.magizhgroup.in` directly to this running Node.js service inside AI-Verse (DNS `A -> 37.187.139.100` and `www CNAME -> magizhgroup.in` are already pointing to AI-Verse Caddy).
+
 ```bash
 # 1. Backup existing SQLite database
 cp server/data/magizh.sqlite server/data/magizh.sqlite.pre_multiplan_backup
@@ -43,14 +62,15 @@ cp server/data/magizh.sqlite server/data/magizh.sqlite.pre_multiplan_backup
 # 2. Extract complete source ZIP (or apply correction-only patch ZIP)
 unzip -o MAGIZH_SHOPPING_MULTI_PLAN_COMPLETE_V3_1.zip -d .
 
-# 3. Install dependencies (if deploying fresh) & build frontend
-npm install
+# 3. Clean old dist, install dependencies from lockfile & build fresh
+rm -rf dist
+npm ci
 npm run build
 
 # 4. Start server (Migration 004 & lossless Starter backfill run automatically & idempotently)
 PORT=3003 node server/server.js
 
-# 5. Execute all 50 automated verification tests
+# 5. Execute all 51 automated verification tests
 TEST_BASE_URL=http://127.0.0.1:3003 node server/tests/multi_plan_22_tests.mjs
 TEST_BASE_URL=http://127.0.0.1:3003 node server/tests/final_ui_identity_wallet_22_tests.mjs
 TEST_BASE_URL=http://127.0.0.1:3003 node server/tests/admin_release_verification_tests.mjs

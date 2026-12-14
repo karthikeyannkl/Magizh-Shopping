@@ -1,39 +1,96 @@
 import React, { useState, useEffect } from 'react';
-import { Share2, Copy, Check, Users, TrendingUp, Award, ExternalLink, ShieldCheck, MessageCircle } from 'lucide-react';
-import { UserProfile, ReferralSummary } from '../../types/mg';
+import { Share2, Copy, Check, Users, ShieldCheck, MessageCircle, Layers } from 'lucide-react';
+import { UserProfile } from '../../types/mg';
 
 interface ReferralHubProps {
   user: UserProfile;
+  onOpenIncentive?: () => void;
 }
 
-export const ReferralHub: React.FC<ReferralHubProps> = ({ user }) => {
-  const [referralData, setReferralData] = useState<ReferralSummary | null>(null);
+export const ReferralHub: React.FC<ReferralHubProps> = ({ user, onOpenIncentive }) => {
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('ALL');
+  const [plans, setPlans] = useState<any[]>([]);
+  const [referralData, setReferralData] = useState<any | null>(null);
+  const [allFiveLevelLedger, setAllFiveLevelLedger] = useState<any[]>([]);
+  const [planScopedData, setPlanScopedData] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [activeTierTab, setActiveTierTab] = useState<1 | 2 | 3 | 4>(1);
+  const [activeTierTab, setActiveTierTab] = useState<1 | 2 | 3 | 4 | 5>(1);
+  const [refClaimStats, setRefClaimStats] = useState<{ earned: number; claimed: number; pendingClaim: number }>({ earned: 0, claimed: 0, pendingClaim: 0 });
+  const [claimingRef, setClaimingRef] = useState(false);
+  const [claimMsg, setClaimMsg] = useState<string | null>(null);
 
-  // Dynamically derive deployed referral URL
-  const deployedOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://magizhshopping.com';
-  const referralLink = `${deployedOrigin}/join/${user.member_id}`;
+  const loadRefClaimStats = async () => {
+    try {
+      const res = await fetch(`/api/mg/incentives/dashboard/${encodeURIComponent(user.member_id)}?_t=${Date.now()}`, { cache: 'no-store' });
+      const data = await res.json();
+      const cat = data?.dashboard?.byCategory?.REFERRAL_INCOME;
+      if (cat) {
+        setRefClaimStats({
+          earned: Number(cat.earned || 0),
+          claimed: Number(cat.claimed || 0),
+          pendingClaim: Number(cat.pendingClaim || 0),
+        });
+      }
+    } catch (_) {}
+  };
 
-  const fetchReferralData = async () => {
+  const handleClaimReferralToCentral = async () => {
+    setClaimingRef(true);
+    setClaimMsg(null);
+    try {
+      const res = await fetch('/api/mg/incentives/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ memberId: user.member_id, claimCategory: 'REFERRAL_INCOME' }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setClaimMsg(data.message || 'Referral income claimed to Central Withdrawal Balance!');
+        loadRefClaimStats();
+      } else {
+        setClaimMsg(data.error || 'Nothing pending to claim.');
+      }
+    } catch (err: any) {
+      setClaimMsg(err.message || 'Claim failed.');
+    } finally {
+      setClaimingRef(false);
+    }
+  };
+
+  // Authoritative primary referral link format: /register?ref=MGxxxxx
+  const deployedOrigin = typeof window !== 'undefined' ? window.location.origin : 'https://magizhgroups.in';
+  const referralLink = `${deployedOrigin}/register?ref=${user.member_id}`;
+
+  const fetchReferralData = async (planId: string) => {
     setIsLoading(true);
     try {
-      const res = await fetch(`/api/mg/referral/summary/${user.member_id}`);
+      const res = await fetch(
+        `/api/mg/referral/plan-summary/${encodeURIComponent(user.member_id)}?planId=${encodeURIComponent(planId)}&_t=${Date.now()}`,
+        { cache: 'no-store' }
+      );
       const data = await res.json();
-      if (data.success && data.referral) {
-        setReferralData(data.referral);
+      if (data.success) {
+        if (Array.isArray(data.plans)) setPlans(data.plans);
+        if (data.scope === 'ALL') {
+          setReferralData(data.referral);
+          setAllFiveLevelLedger(data.fiveLevelLedger || []);
+          setPlanScopedData(null);
+        } else {
+          setPlanScopedData(data.planReferralSummary);
+        }
       }
     } catch (err) {
-      console.error('Failed to fetch referral data:', err);
+      console.error('Failed to fetch plan-wise referral data:', err);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchReferralData();
-  }, [user.member_id]);
+    fetchReferralData(selectedPlanId);
+    loadRefClaimStats();
+  }, [user.member_id, selectedPlanId]);
 
   const handleCopyLink = () => {
     if (navigator?.clipboard) {
@@ -45,69 +102,63 @@ export const ReferralHub: React.FC<ReferralHubProps> = ({ user }) => {
 
   const handleWhatsAppShare = () => {
     const text = encodeURIComponent(
-      `🌟 Join MAGIZH SHOPPING with my referral link!\n\n` +
-      `Become an MG Member, unlock healthy natural foods, earn MG Coins, and track your Level Upgrades with authentic sales incentives!\n\n` +
-      `👉 Join here: ${referralLink}\n` +
-      `Sponsor Code: ${user.member_id}`
+      `Join MAGIZH SHOPPING & MG Membership with my official referral link!\n\n` +
+      `Register here: ${referralLink}\n` +
+      `Referral Member ID: ${user.member_id}`
     );
     window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
   };
 
-  const tierRates = { 1: 20, 2: 30, 3: 50, 4: 100 };
+  const cfg = referralData?.fiveLevelConfig || {};
+  const tierInfo: Record<1 | 2 | 3 | 4 | 5, { flat: number; rate: number; enabled: boolean }> = {
+    1: { flat: Number(cfg.starter_l1_flat_amount ?? 20), rate: Number(cfg.l1_rate_percent ?? 2), enabled: cfg.l1_enabled !== false },
+    2: { flat: Number(cfg.starter_l2_flat_amount ?? 30), rate: Number(cfg.l2_rate_percent ?? 3), enabled: cfg.l2_enabled !== false },
+    3: { flat: Number(cfg.starter_l3_flat_amount ?? 50), rate: Number(cfg.l3_rate_percent ?? 5), enabled: cfg.l3_enabled !== false },
+    4: { flat: Number(cfg.starter_l4_flat_amount ?? 100), rate: Number(cfg.l4_rate_percent ?? 10), enabled: cfg.l4_enabled !== false },
+    5: { flat: Number(cfg.starter_l5_flat_amount ?? 0), rate: Number(cfg.l5_rate_percent ?? 0), enabled: Boolean(cfg.l5_enabled) },
+  };
+
   const currentTierMembers = referralData?.network?.[activeTierTab] || [];
 
   return (
-    <div className="space-y-6">
-      {/* REFERRAL LINK SHARE BANNER */}
-      <div className="bg-gradient-to-br from-amber-600 via-amber-700 to-darkbrown-900 rounded-3xl p-6 text-white shadow-xl space-y-4 border border-amber-500/30">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="space-y-5" data-testid="plan-wise-referral-hub">
+      {/* PRIMARY REFERRAL LINK SHARE BAR */}
+      <div className="bg-gradient-to-br from-amber-600 via-amber-700 to-darkbrown-900 rounded-3xl p-5 text-white shadow-lg space-y-3 border border-amber-500/30">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="p-1.5 rounded-xl bg-white/20 backdrop-blur-xs text-white">
-                <Share2 className="w-5 h-5" />
-              </span>
-              <h3 className="text-base sm:text-lg font-black text-white">
-                Your Personal MG Referral Link
-              </h3>
-            </div>
-            <p className="text-xs text-amber-100 mt-1">
-              Share your link to build your 4-Level network & earn direct retail sales commissions.
+            <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+              <Share2 className="w-5 h-5" />
+              <span>Your Primary Referral Link (Auto-Opens Registration &amp; Locks ID)</span>
+            </h3>
+            <p className="text-xs text-amber-100 mt-0.5">
+              One canonical referral link across all 4 Membership Plans &amp; 5 Referral Levels.
             </p>
           </div>
-          <div className="bg-black/30 backdrop-blur-md px-3 py-1.5 rounded-xl text-center self-start sm:self-auto border border-white/10">
-            <span className="text-[10px] text-amber-200 uppercase tracking-wider block">Your Sponsor Code</span>
-            <span className="font-mono text-sm font-black text-white">{user.member_id}</span>
-          </div>
+          <span className="font-mono text-xs font-black bg-black/30 px-3 py-1.5 rounded-xl border border-white/15 self-start sm:self-auto">
+            Member ID: {user.member_id}
+          </span>
         </div>
 
-        {/* Copy & Share Box */}
-        <div className="bg-white/10 backdrop-blur-md p-3 rounded-2xl border border-white/20 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+        <div className="bg-white/10 p-2.5 rounded-2xl border border-white/20 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
           <input
             type="text"
             readOnly
             value={referralLink}
-            className="flex-1 bg-black/20 text-white font-mono text-xs px-3.5 py-2.5 rounded-xl border border-white/10 focus:outline-none select-all"
+            className="flex-1 bg-black/20 text-white font-mono text-xs px-3 py-2 rounded-xl border border-white/10 min-w-0"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
+              type="button"
               onClick={handleCopyLink}
-              className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-white text-darkbrown-900 hover:bg-cream-100 font-black text-xs shadow-md transition-all flex items-center justify-center gap-1.5"
+              className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-white text-darkbrown-900 hover:bg-cream-100 font-black text-xs flex items-center justify-center gap-1.5"
             >
-              {copied ? (
-                <>
-                  <Check className="w-4 h-4 text-emerald-600" />
-                  <span className="text-emerald-700">Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4 text-amber-600" />
-                  <span>Copy Link</span>
-                </>
-              )}
+              {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4 text-amber-600" />}
+              <span>{copied ? 'Copied!' : 'Copy Link'}</span>
             </button>
             <button
+              type="button"
               onClick={handleWhatsAppShare}
-              className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs shadow-md transition-all flex items-center justify-center gap-1.5"
+              className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white font-black text-xs flex items-center justify-center gap-1.5"
             >
               <MessageCircle className="w-4 h-4" />
               <span>WhatsApp</span>
@@ -116,157 +167,381 @@ export const ReferralHub: React.FC<ReferralHubProps> = ({ user }) => {
         </div>
       </div>
 
-      {/* KPI METRICS OVERVIEW */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white p-4 rounded-2xl border border-cream-200 shadow-2xs">
-          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Direct Referrals</span>
-          <span className="text-xl font-black text-darkbrown-900 mt-1 block">
-            {referralData?.directReferralsCount || 0}
-          </span>
-          <span className="text-[10px] text-emerald-700 font-bold block mt-0.5">
-            {referralData?.activeDirectCount || 0} Active Members
-          </span>
+      {/* REFERRAL INCOME CLAIM BAR -> CENTRAL WITHDRAWAL BALANCE */}
+      <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div>
+          <div className="font-black text-emerald-950 text-sm">
+            Available Referral Income to Claim: <span className="font-mono">₹{refClaimStats.pendingClaim.toLocaleString('en-IN')}</span>
+          </div>
+          <p className="text-[11px] text-emerald-800 mt-0.5">
+            Total Earned: <strong>₹{refClaimStats.earned.toLocaleString('en-IN')}</strong> • Already Claimed to Central Balance:{' '}
+            <strong>₹{refClaimStats.claimed.toLocaleString('en-IN')}</strong>
+          </p>
+          {claimMsg && <p className="text-[11px] font-bold text-emerald-900 mt-1">{claimMsg}</p>}
         </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-cream-200 shadow-2xs">
-          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Total Team Network</span>
-          <span className="text-xl font-black text-amber-700 mt-1 block">
-            {referralData?.totalNetworkCount || 0}
-          </span>
-          <span className="text-[10px] text-gray-500 block mt-0.5">Tiers 1 to 4 Combined</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-cream-200 shadow-2xs">
-          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Referral Earnings</span>
-          <span className="text-xl font-black text-emerald-700 mt-1 block">
-            ₹{(referralData?.totalReferralEarnings || 0).toLocaleString()}
-          </span>
-          <span className="text-[10px] text-gray-500 block mt-0.5">Credited to Cash Wallet</span>
-        </div>
-
-        <div className="bg-white p-4 rounded-2xl border border-cream-200 shadow-2xs">
-          <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">3-Referral Goal</span>
-          <span className="text-xl font-black text-purple-700 mt-1 block">
-            {referralData?.threeReferralRequirement?.completed || 0} / 3
-          </span>
-          <span className="text-[10px] text-purple-700 font-bold block mt-0.5">
-            {referralData?.threeReferralRequirement?.status === 'QUALIFIED' ? '✓ Qualified' : 'Reporting Mode'}
-          </span>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={refClaimStats.pendingClaim <= 0 || claimingRef}
+            onClick={handleClaimReferralToCentral}
+            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:bg-gray-300 text-white font-black text-xs"
+          >
+            {claimingRef ? 'Claiming...' : `Claim Referral Income (₹${refClaimStats.pendingClaim.toLocaleString('en-IN')})`}
+          </button>
+          {onOpenIncentive && (
+            <button
+              type="button"
+              onClick={onOpenIncentive}
+              className="px-3.5 py-2 rounded-xl bg-darkbrown-900 text-amber-300 font-black text-xs"
+            >
+              Open Central Withdrawal &rarr;
+            </button>
+          )}
         </div>
       </div>
 
-      {/* 3-REFERRAL COMPLIANCE PROGRESS CARD (REPORTING ONLY) */}
-      <div className="bg-white rounded-3xl border border-cream-200 p-5 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-amber-600" />
-            <h4 className="text-xs sm:text-sm font-black text-darkbrown-900">
-              Three-Direct-Referral Tracking Status
-            </h4>
-          </div>
-          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-50 text-blue-800 border border-blue-200">
-            Reporting Only (Non-Blocking)
+      {/* PLAN-WISE REFERRAL SELECTOR */}
+      <div className="bg-white rounded-3xl border border-cream-200 p-4 shadow-2xs space-y-2.5">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <span className="text-xs font-black text-darkbrown-900 flex items-center gap-1.5">
+            <Layers className="w-4 h-4 text-amber-600" />
+            <span>Filter Referrals by Membership Plan</span>
+          </span>
+          <span className="text-[11px] text-gray-500">
+            Select a plan to view strictly that plan&apos;s referral enrollments, eligibility &amp; commissions.
           </span>
         </div>
-        <p className="text-[11px] text-gray-500 leading-relaxed">
-          As required by legal guidelines, this requirement tracks activity and reporting. Financial payouts are not blocked while formal compliance verification is in progress.
-        </p>
-
-        {/* Progress Bar */}
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-xs font-black">
-            <span className="text-gray-700">Progress</span>
-            <span className="text-amber-700">
-              {referralData?.threeReferralRequirement?.percent || 0}% ({referralData?.threeReferralRequirement?.completed || 0} of 3 completed)
-            </span>
-          </div>
-          <div className="w-full h-3 bg-cream-100 rounded-full overflow-hidden border border-cream-200">
-            <div
-              className="h-full bg-gradient-to-r from-amber-500 to-amber-600 rounded-full transition-all duration-500"
-              style={{ width: `${referralData?.threeReferralRequirement?.percent || 0}%` }}
-            />
-          </div>
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => setSelectedPlanId('ALL')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap border ${
+              selectedPlanId === 'ALL'
+                ? 'bg-darkbrown-900 text-amber-300 border-darkbrown-900'
+                : 'bg-cream-50 text-darkbrown-800 border-cream-200 hover:bg-cream-100'
+            }`}
+          >
+            All Plans (Consolidated 5-Level)
+          </button>
+          {plans.map((p) => (
+            <button
+              key={p.plan_id}
+              type="button"
+              onClick={() => setSelectedPlanId(p.plan_id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-black whitespace-nowrap border ${
+                selectedPlanId === p.plan_id
+                  ? 'bg-amber-600 text-white border-amber-700'
+                  : 'bg-cream-50 text-darkbrown-800 border-cream-200 hover:bg-cream-100'
+              }`}
+            >
+              {p.plan_name} (₹{Number(p.joining_amount).toLocaleString('en-IN')})
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* 4-TIER NETWORK BREAKDOWN */}
-      <div className="bg-white rounded-3xl border border-cream-200 shadow-sm overflow-hidden">
-        <div className="p-4 border-b border-cream-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h4 className="text-sm font-black text-darkbrown-900 flex items-center gap-2">
-              <Users className="w-4 h-4 text-amber-600" />
-              <span>Four-Level Referral Team Network</span>
-            </h4>
-            <p className="text-[11px] text-gray-500">
-              Strict 4-tier commission architecture (L1: ₹20, L2: ₹30, L3: ₹50, L4: ₹100).
-            </p>
+      {/* PLAN-SCOPED REFERRAL VIEW (WHEN A SPECIFIC PLAN IS SELECTED) */}
+      {selectedPlanId !== 'ALL' && planScopedData ? (
+        <div className="space-y-4" data-testid="selected-plan-referrals-view" data-plan-id={planScopedData.planId}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="bg-white p-4 rounded-2xl border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase block">Selected Plan</span>
+              <span className="text-base font-black text-darkbrown-900 mt-1 block">{planScopedData.planName}</span>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase block">Plan Referrals</span>
+              <span className="text-xl font-black text-amber-700 mt-1 block">{planScopedData.totalPlanReferrals}</span>
+              <span className="text-[10px] text-emerald-700 font-bold">{planScopedData.activePlanReferrals} Active in Plan</span>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase block">Plan Commission Earned</span>
+              <span className="text-xl font-mono font-black text-emerald-700 mt-1 block">
+                ₹{Number(planScopedData.planCommissionEarned || 0).toLocaleString('en-IN')}
+              </span>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase block">Plan Referral Eligibility</span>
+              <span className="text-base font-black text-purple-700 mt-1 block">
+                {planScopedData.eligibility?.completed || 0} / {planScopedData.eligibility?.required || 3}
+              </span>
+              <span className="text-[10px] font-bold text-purple-700">{planScopedData.eligibility?.status}</span>
+            </div>
           </div>
 
-          {/* Tier Switcher Tabs */}
-          <div className="flex items-center gap-1 bg-cream-100 p-1 rounded-2xl self-start">
-            {([1, 2, 3, 4] as const).map((t) => (
-              <button
-                key={t}
-                onClick={() => setActiveTierTab(t)}
-                className={`px-3 py-1 rounded-xl text-xs font-black transition-all ${
-                  activeTierTab === t
-                    ? 'bg-white text-darkbrown-900 shadow-2xs'
-                    : 'text-gray-500 hover:text-darkbrown-900'
-                }`}
-              >
-                <span>Tier {t}</span>
-                <span className="text-[10px] text-amber-600 ml-1">(₹{tierRates[t]})</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Member Table */}
-        {currentTierMembers.length === 0 ? (
-          <div className="p-10 text-center text-gray-400">
-            <Users className="w-8 h-8 mx-auto mb-2 text-gray-300" />
-            <p className="text-xs font-bold">No members registered in Tier {activeTierTab} yet.</p>
-            <p className="text-[11px] text-gray-400 mt-1">Share your referral link to expand your network!</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-cream-100 text-darkbrown-900 font-black border-b border-cream-200">
-                <tr>
-                  <th className="p-3">Member ID</th>
-                  <th className="p-3">Member Name</th>
-                  <th className="p-3">Phone</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3">Joined Date</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-cream-100">
-                {currentTierMembers.map((m) => (
-                  <tr key={m.member_id} className="hover:bg-cream-50">
-                    <td className="p-3 font-mono font-black text-amber-800">{m.member_id}</td>
-                    <td className="p-3 font-bold text-darkbrown-900">{m.name}</td>
-                    <td className="p-3 font-mono text-gray-600">{m.phone}</td>
-                    <td className="p-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                          m.membership_status === 'ACTIVE'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {m.membership_status}
+          {/* PLAN-SPECIFIC ADMIN-CONFIGURED 5-LEVEL REFERRAL PERCENTAGES & ELIGIBLE BASE */}
+          {planScopedData.fiveLevelConfig && (
+            <div className="bg-white rounded-3xl border border-cream-200 p-5 space-y-3 shadow-2xs text-xs" data-testid="plan-five-level-rates-card">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-black text-darkbrown-900">
+                    {planScopedData.planName} — Admin-Configured 5-Level Referral Percentages
+                  </h4>
+                  <p className="text-[11px] text-gray-500">
+                    Calculated strictly on <strong>{planScopedData.planName}</strong> Eligible Base Amount: <strong className="font-mono text-darkbrown-900">₹{Number(planScopedData.eligibleBaseAmount || 0).toLocaleString('en-IN')}</strong> (Never uses another plan&apos;s rate).
+                  </p>
+                </div>
+                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black self-start sm:self-auto ${planScopedData.referralPayoutEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+                  {planScopedData.referralPayoutEnabled ? 'Payout Active' : 'Compliance Tracked Hold'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {([1, 2, 3, 4, 5] as const).map((lvl) => {
+                  const cfgL = planScopedData.fiveLevelConfig;
+                  const pct = Number(cfgL[`l${lvl}_percent`] || 0);
+                  const en = Boolean(cfgL[`l${lvl}_enabled`]);
+                  const base = Number(planScopedData.eligibleBaseAmount || 0);
+                  const calcAmt = en && pct > 0 ? Math.round(((base * pct) / 100) * 100) / 100 : 0;
+                  return (
+                    <div key={lvl} className={`p-3 rounded-2xl border text-center ${en && pct > 0 ? 'bg-emerald-50/60 border-emerald-200' : 'bg-gray-50 border-gray-200'}`}>
+                      <span className="text-[10px] font-black uppercase text-gray-500 block">Level {lvl}</span>
+                      <span className="text-base font-mono font-black text-darkbrown-900 block mt-0.5">{pct}%</span>
+                      <span className="text-[10px] font-mono font-bold text-emerald-800 block">
+                        {en && pct > 0 ? `₹${calcAmt.toLocaleString('en-IN')} / join` : '0% (Disabled)'}
                       </span>
-                    </td>
-                    <td className="p-3 text-gray-500 text-[11px]">
-                      {m.created_at ? new Date(m.created_at).toLocaleDateString() : '-'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* PLAN-SPECIFIC 5-LEVEL REFERRAL TRANSACTION HISTORY */}
+          <div className="bg-white rounded-3xl border border-cream-200 p-5 space-y-3 shadow-2xs text-xs">
+            <h4 className="text-sm font-black text-darkbrown-900">
+              {planScopedData.planName} — Five-Level Referral Income History ({(planScopedData.fiveLevelLedger || []).length})
+            </h4>
+            {(planScopedData.fiveLevelLedger || []).length === 0 ? (
+              <p className="text-center py-5 text-gray-400">
+                No 5-level referral commission transactions recorded for {planScopedData.planName} yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-cream-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-emerald-50 text-emerald-950 font-black">
+                    <tr>
+                      <th className="p-2.5">Plan Name</th>
+                      <th className="p-2.5">Level</th>
+                      <th className="p-2.5">Source Member</th>
+                      <th className="p-2.5 text-right">Eligible Amount</th>
+                      <th className="p-2.5 text-right">Percentage</th>
+                      <th className="p-2.5 text-right">Calculated Income</th>
+                      <th className="p-2.5">Status</th>
+                      <th className="p-2.5 text-right">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-cream-100">
+                    {planScopedData.fiveLevelLedger.map((r: any) => (
+                      <tr key={r.ledger_id} className="hover:bg-cream-50">
+                        <td className="p-2.5 font-black text-darkbrown-900">{r.plan_name || planScopedData.planName}</td>
+                        <td className="p-2.5 font-black text-amber-800">Level {r.referral_level}</td>
+                        <td className="p-2.5 font-mono text-gray-700">{r.source_member_id}</td>
+                        <td className="p-2.5 font-mono text-right">₹{Number(r.base_amount || 0).toLocaleString('en-IN')}</td>
+                        <td className="p-2.5 font-mono text-right font-bold">{Number(r.commission_rate_percent || 0)}%</td>
+                        <td className="p-2.5 font-mono font-black text-right text-emerald-700">₹{Number(r.commission_amount || 0).toLocaleString('en-IN')}</td>
+                        <td className="p-2.5"><span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">{r.commission_status}</span></td>
+                        <td className="p-2.5 text-right text-gray-500">{r.created_at ? new Date(r.created_at).toLocaleDateString('en-IN') : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+
+          <div className="bg-white rounded-3xl border border-cream-200 p-5 space-y-3 shadow-2xs text-xs">
+            <h4 className="text-sm font-black text-darkbrown-900">
+              {planScopedData.planName} — Referred Member Enrollments (Isolated to This Plan)
+            </h4>
+            {(planScopedData.referredMembers || []).length === 0 ? (
+              <p className="text-center py-6 text-gray-400">
+                No referred members have enrolled in {planScopedData.planName} yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-cream-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-cream-100 text-darkbrown-900 font-black">
+                    <tr>
+                      <th className="p-2.5">Member ID</th>
+                      <th className="p-2.5">Name</th>
+                      <th className="p-2.5">Plan</th>
+                      <th className="p-2.5">Enrollment Status</th>
+                      <th className="p-2.5">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-cream-100">
+                    {planScopedData.referredMembers.map((rm: any) => (
+                      <tr key={rm.enrollment_id}>
+                        <td className="p-2.5 font-mono font-black text-amber-800">{rm.member_id}</td>
+                        <td className="p-2.5 font-bold text-darkbrown-900">{rm.name}</td>
+                        <td className="p-2.5 font-bold">{rm.plan_name}</td>
+                        <td className="p-2.5">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">
+                            {rm.enrollment_status}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-gray-500">
+                          {rm.created_at ? new Date(rm.created_at).toLocaleDateString('en-IN') : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      ) : (
+        /* CONSOLIDATED ALL-PLANS 5-LEVEL REFERRAL VIEW */
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="bg-white p-4 rounded-2xl border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase block">Direct Referrals (L1)</span>
+              <span className="text-xl font-black text-darkbrown-900 mt-1 block">{referralData?.directReferralsCount || 0}</span>
+              <span className="text-[10px] text-emerald-700 font-bold">{referralData?.activeDirectCount || 0} Active</span>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase block">Total 5-Level Network</span>
+              <span className="text-xl font-black text-amber-700 mt-1 block">{referralData?.totalNetworkCount || 0}</span>
+              <span className="text-[10px] text-gray-500">Levels 1 to 5</span>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase block">Total Referral Earnings</span>
+              <span className="text-xl font-black text-emerald-700 mt-1 block">
+                ₹{(referralData?.totalReferralEarnings || 0).toLocaleString('en-IN')}
+              </span>
+            </div>
+            <div className="bg-white p-4 rounded-2xl border border-cream-200">
+              <span className="text-[10px] font-bold text-gray-500 uppercase block">3-Referral Goal</span>
+              <span className="text-xl font-black text-purple-700 mt-1 block">
+                {referralData?.threeReferralRequirement?.completed || 0} / 3
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-3xl border border-cream-200 shadow-sm overflow-hidden">
+            <div className="p-4 border-b border-cream-200 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-black text-darkbrown-900 flex items-center gap-2">
+                    <Users className="w-4 h-4 text-amber-600" />
+                    <span>Consolidated Five-Level Referral Network (L1–L5)</span>
+                  </h4>
+                  <p className="text-[11px] text-gray-500">
+                    Level 5 is {tierInfo[5].enabled ? `${tierInfo[5].rate}% (Active)` : '0% (Disabled until compliance approval)'}.
+                  </p>
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-800 border border-emerald-200 self-start sm:self-auto flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>5-Level Structure Active</span>
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {([1, 2, 3, 4, 5] as const).map((lvl) => {
+                  const cnt = referralData?.levelCounts?.[lvl] ?? referralData?.network?.[lvl]?.length ?? 0;
+                  const info = tierInfo[lvl];
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setActiveTierTab(lvl)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-black whitespace-nowrap border ${
+                        activeTierTab === lvl
+                          ? 'bg-darkbrown-900 text-amber-300 border-darkbrown-900'
+                          : 'bg-cream-50 text-darkbrown-800 border-cream-200 hover:bg-cream-100'
+                      }`}
+                    >
+                      Level {lvl} ({cnt}) {lvl === 5 && !info.enabled ? '• 0% (OFF)' : `• ${info.rate}%`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {isLoading ? (
+              <div className="p-8 text-center text-xs text-gray-500">Loading Level {activeTierTab}...</div>
+            ) : currentTierMembers.length === 0 ? (
+              <div className="p-8 text-center text-xs text-gray-400">
+                No members registered in Level {activeTierTab} yet.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-cream-100 text-darkbrown-900 font-black">
+                    <tr>
+                      <th className="p-3">Member ID</th>
+                      <th className="p-3">Name</th>
+                      <th className="p-3">Sponsor</th>
+                      <th className="p-3">Status</th>
+                      <th className="p-3">Joined</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-cream-100">
+                    {currentTierMembers.map((m: any) => (
+                      <tr key={m.member_id} className="hover:bg-cream-50">
+                        <td className="p-3 font-mono font-black text-amber-800">{m.member_id}</td>
+                        <td className="p-3 font-bold text-darkbrown-900">{m.name}</td>
+                        <td className="p-3 font-mono text-gray-600">{m.sponsor_id || user.member_id}</td>
+                        <td className="p-3">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                            {m.membership_status}
+                          </span>
+                        </td>
+                        <td className="p-3 text-gray-500 text-[11px]">
+                          {m.created_at ? new Date(m.created_at).toLocaleDateString('en-IN') : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* CONSOLIDATED 5-LEVEL REFERRAL TRANSACTION HISTORY ACROSS ALL 4 PLANS */}
+          <div className="bg-white rounded-3xl border border-cream-200 p-5 space-y-3 shadow-2xs text-xs">
+            <h4 className="text-sm font-black text-darkbrown-900">
+              All Plans — Five-Level Referral Income History (L1–L5 • {allFiveLevelLedger.length})
+            </h4>
+            {allFiveLevelLedger.length === 0 ? (
+              <p className="text-center py-5 text-gray-400">
+                No 5-level referral commission transactions recorded yet.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-2xl border border-cream-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-emerald-50 text-emerald-950 font-black">
+                    <tr>
+                      <th className="p-2.5">Plan Name</th>
+                      <th className="p-2.5">Level</th>
+                      <th className="p-2.5">Source Member</th>
+                      <th className="p-2.5 text-right">Eligible Amount</th>
+                      <th className="p-2.5 text-right">Percentage</th>
+                      <th className="p-2.5 text-right">Calculated Income</th>
+                      <th className="p-2.5">Status</th>
+                      <th className="p-2.5 text-right">Date</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-cream-100">
+                    {allFiveLevelLedger.map((r: any) => (
+                      <tr key={r.ledger_id} className="hover:bg-cream-50">
+                        <td className="p-2.5 font-black text-darkbrown-900">{r.plan_name}</td>
+                        <td className="p-2.5 font-black text-amber-800">Level {r.referral_level}</td>
+                        <td className="p-2.5 font-mono text-gray-700">{r.source_member_id}</td>
+                        <td className="p-2.5 font-mono text-right">₹{Number(r.base_amount || 0).toLocaleString('en-IN')}</td>
+                        <td className="p-2.5 font-mono text-right font-bold">{Number(r.commission_rate_percent || 0)}%</td>
+                        <td className="p-2.5 font-mono font-black text-right text-emerald-700">₹{Number(r.commission_amount || 0).toLocaleString('en-IN')}</td>
+                        <td className="p-2.5"><span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800">{r.commission_status}</span></td>
+                        <td className="p-2.5 text-right text-gray-500">{r.created_at ? new Date(r.created_at).toLocaleDateString('en-IN') : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

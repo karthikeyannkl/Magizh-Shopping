@@ -28,6 +28,7 @@ import {
   Banknote,
   Landmark,
   FileBarChart2,
+  Mail,
 } from 'lucide-react';
 
 export type AdminTab =
@@ -46,6 +47,7 @@ export type AdminTab =
   | 'mg_wallets'
   | 'mg_withdrawals'
   | 'mg_bank_details'
+  | 'mg_email_settings'
   | 'mg_reports_settings'
   | 'products'
   | 'categories'
@@ -111,6 +113,7 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
     { id: 'mg_wallets', label: 'Wallet Management', icon: Wallet },
     { id: 'mg_withdrawals', label: 'Withdrawal Management', icon: Banknote },
     { id: 'mg_bank_details', label: 'Bank Details', icon: Landmark },
+    { id: 'mg_email_settings', label: 'Email Settings & Logs', icon: Mail },
     { id: 'mg_reports_settings', label: 'Reports & Settings', icon: FileBarChart2 },
   ];
 
@@ -231,9 +234,11 @@ export const AdminSidebar: React.FC<AdminSidebarProps> = ({
         {/* Brand Header */}
         <div className="p-4 border-b border-darkbrown-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-600 to-amber-500 flex items-center justify-center text-white font-black shadow-md">
-              M
-            </div>
+            <img
+              src="/magizh_logo.png"
+              alt="Magizh Logo"
+              className="h-9 w-auto object-contain shrink-0"
+            />
             <div>
               <h2 className="text-sm font-black text-white tracking-wide uppercase">Magizh Admin</h2>
               <p className="text-[10px] text-amber-400 font-semibold">Management Console</p>

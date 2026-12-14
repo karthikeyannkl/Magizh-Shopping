@@ -42,6 +42,11 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
 }) => {
   const [mgMember, setMgMember] = useState<MgMemberProfile | null>(null);
   const [incomeSummary, setIncomeSummary] = useState<IncomeDisplaySummary | null>(null);
+  const [dashboardWallets, setDashboardWallets] = useState<{ shoppingCash: number; mgCoins: number }>({
+    shoppingCash: 0,
+    mgCoins: 0,
+  });
+  const [dashboardTotalEarnings, setDashboardTotalEarnings] = useState<number>(0);
   const [isLoadingBridge, setIsLoadingBridge] = useState(true);
   const [activeTab, setActiveTab] = useState<'plans' | 'membership' | 'wallets' | 'leveltracking'>(
     initialSubTab === 'membership' ? 'plans' : initialSubTab
@@ -99,8 +104,26 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
       if (data.success && data.hasMembershipProfile && data.member) {
         setMgMember(data.member);
         if (data.incomeSummary) setIncomeSummary(data.incomeSummary);
+        if (data.wallets) {
+          setDashboardWallets({
+            shoppingCash: Number(data.wallets.shoppingCashBalance || 0),
+            mgCoins: Number(data.wallets.mgCoinBalance || 0),
+          });
+          if (data.wallets.totalEarnings !== undefined) {
+            setDashboardTotalEarnings(Number(data.wallets.totalEarnings || 0));
+          }
+        }
         syncEditFields(data.member);
         fetchOwnBankAccounts(data.member.member_id);
+        // Fetch authoritative Total Earnings from the exact same Incentive endpoint (ZERO duplicate calculation!)
+        fetch(`/api/mg/incentives/dashboard/${encodeURIComponent(data.member.member_id)}?_t=${Date.now()}`, { cache: 'no-store' })
+          .then((r) => r.json())
+          .then((incData) => {
+            if (incData?.success && incData?.dashboard?.summary) {
+              setDashboardTotalEarnings(Number(incData.dashboard.summary.totalEarned || 0));
+            }
+          })
+          .catch(() => {});
       } else {
         setMgMember(null);
       }
@@ -476,49 +499,73 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setIsEditProfileOpen(true)}
+            onClick={() => {
+              window.dispatchEvent(new CustomEvent('magizh:navigate', { detail: { view: 'account' } }));
+            }}
             className="px-3.5 py-2 rounded-xl bg-cream-100 hover:bg-cream-200 text-darkbrown-900 text-xs font-bold transition-colors flex items-center gap-1.5"
           >
             <Edit className="w-3.5 h-3.5" />
-            <span>Edit Profile &amp; Bank</span>
+            <span>Manage My Profile</span>
           </button>
         </div>
       </div>
 
-      {/* MEMBER DASHBOARD: TOTAL INCOME SUMMARY STRIP (DISPLAY-ONLY) */}
-      {incomeSummary && (
-        <div className="bg-white rounded-3xl border border-cream-200 p-4 sm:p-5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3 flex-1">
-            <div className="bg-cream-50 rounded-2xl p-3 border border-cream-200">
-              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Level Incentive</span>
-              <span className="text-sm sm:text-lg font-black text-amber-800 mt-0.5 block">
-                ₹{incomeSummary.levelIncentiveIncome.toLocaleString()}
-              </span>
-            </div>
-            <div className="bg-cream-50 rounded-2xl p-3 border border-cream-200">
-              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider block">Referral Income</span>
-              <span className="text-sm sm:text-lg font-black text-emerald-700 mt-0.5 block">
-                ₹{incomeSummary.referralIncome.toLocaleString()}
-              </span>
-            </div>
-            <div className="bg-emerald-50 rounded-2xl p-3 border border-emerald-200">
-              <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">Total Income</span>
-              <span className="text-sm sm:text-lg font-black text-emerald-950 mt-0.5 block">
-                ₹{incomeSummary.totalIncomeDisplay.toLocaleString()}
-              </span>
-            </div>
+      {/* MEMBER DASHBOARD: 3 CLICKABLE WALLET CARDS (SHOPPING CASH | MG COIN | INCENTIVE) — EACH OPENS ITS OWN DEDICATED FULL PAGE! */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3" data-testid="membership-dashboard-wallet-cards">
+        <button
+          type="button"
+          data-testid="dashboard-card-shopping-cash"
+          onClick={() => window.dispatchEvent(new CustomEvent('magizh:navigate', { detail: { view: 'shopping-cash' } }))}
+          className="text-left bg-gradient-to-br from-emerald-700 to-magizh-900 hover:from-emerald-800 hover:to-black text-white rounded-3xl border border-emerald-500/30 p-4 sm:p-5 shadow-md hover:shadow-lg transition-all space-y-1 cursor-pointer"
+        >
+          <span className="text-[11px] font-black uppercase tracking-widest text-emerald-200 block">
+            Shopping Cash
+          </span>
+          <div className="text-2xl sm:text-3xl font-mono font-black text-white">
+            ₹{Number(dashboardWallets.shoppingCash || 0).toLocaleString('en-IN')}
           </div>
-          <button
-            type="button"
-            onClick={() => setActiveTab('wallets')}
-            className="px-4 py-2.5 rounded-2xl bg-darkbrown-900 hover:bg-black text-amber-300 text-xs font-black transition-all shrink-0 self-start md:self-center"
-          >
-            Open Withdrawal →
-          </button>
-        </div>
-      )}
+          <p className="text-[11px] text-emerald-100/90">
+            Open full Shopping Cash ledger →
+          </p>
+        </button>
 
-      {/* 4 MAIN MG MEMBERSHIP SUB-TABS (MULTI-PLAN + PRESERVED STARTER TABS) */}
+        <button
+          type="button"
+          data-testid="dashboard-card-mg-coin"
+          onClick={() => window.dispatchEvent(new CustomEvent('magizh:navigate', { detail: { view: 'mg-coins' } }))}
+          className="text-left bg-gradient-to-br from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-white rounded-3xl border border-amber-400/40 p-4 sm:p-5 shadow-md hover:shadow-lg transition-all space-y-1 cursor-pointer"
+        >
+          <span className="text-[11px] font-black uppercase tracking-widest text-amber-100 block">
+            MG Coin
+          </span>
+          <div className="text-2xl sm:text-3xl font-mono font-black text-white">
+            {Number(dashboardWallets.mgCoins || 0).toLocaleString('en-IN')}{' '}
+            <span className="text-xs font-bold uppercase text-amber-100">Coins</span>
+          </div>
+          <p className="text-[11px] text-amber-100/90">
+            Open full MG Coin history →
+          </p>
+        </button>
+
+        <button
+          type="button"
+          data-testid="user-dashboard-incentive-summary"
+          onClick={() => window.dispatchEvent(new CustomEvent('magizh:navigate', { detail: { view: 'incentive' } }))}
+          className="text-left bg-gradient-to-br from-emerald-900 via-darkbrown-900 to-black hover:from-emerald-950 hover:to-black text-white rounded-3xl border border-emerald-500/35 p-4 sm:p-5 shadow-md hover:shadow-lg transition-all space-y-1 cursor-pointer"
+        >
+          <span className="text-[11px] font-black uppercase tracking-widest text-emerald-300 block">
+            Incentive
+          </span>
+          <div data-testid="dashboard-total-earnings-amount" className="text-2xl sm:text-3xl font-mono font-black text-white">
+            ₹{Number(dashboardTotalEarnings || 0).toLocaleString('en-IN')}
+          </div>
+          <p className="text-[11px] text-cream-200">
+            Total Earnings • Open Incentive Page →
+          </p>
+        </button>
+      </div>
+
+      {/* 4 MAIN MG MEMBERSHIP SUB-TABS (MULTI-PLAN + REFERRALS + INCENTIVE FULL PAGE + LEVEL TRACKING) */}
       <div className="flex items-center gap-2 overflow-x-auto border-b border-cream-200 pb-3">
         <button
           type="button"
@@ -543,20 +590,17 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
           }`}
         >
           <Crown className="w-4 h-4 text-amber-400" />
-          <span>2. Starter &amp; Referrals</span>
+          <span>2. Referrals</span>
         </button>
 
         <button
           type="button"
-          onClick={() => setActiveTab('wallets')}
-          className={`flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-black whitespace-nowrap transition-all ${
-            activeTab === 'wallets'
-              ? 'bg-darkbrown-900 text-amber-400 shadow-md'
-              : 'bg-white text-darkbrown-800 hover:bg-cream-100 border border-cream-200'
-          }`}
+          data-testid="tab-incentive-main"
+          onClick={() => window.dispatchEvent(new CustomEvent('magizh:navigate', { detail: { view: 'incentive' } }))}
+          className="flex items-center gap-2 px-4 sm:px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-black whitespace-nowrap transition-all bg-white text-darkbrown-800 hover:bg-emerald-50 border border-emerald-200"
         >
-          <Wallet className="w-4 h-4 text-amber-400" />
-          <span>3. Wallets &amp; Withdrawal</span>
+          <Wallet className="w-4 h-4 text-emerald-700" />
+          <span>3. Incentive ↗</span>
         </button>
 
         <button
@@ -569,7 +613,7 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
           }`}
         >
           <TrendingUp className="w-4 h-4 text-amber-400" />
-          <span>4. Starter Level Tracking</span>
+          <span>4. Level Tracking</span>
         </button>
       </div>
 
@@ -579,114 +623,29 @@ export const MgMembershipPortal: React.FC<MgMembershipPortalProps> = ({
           memberId={mgMember.member_id}
           shoppingUser={shoppingUser}
           onRefreshParent={loadBridgeStatus}
-          onOpenWallets={() => setActiveTab('wallets')}
+          onOpenWallets={() => window.dispatchEvent(new CustomEvent('magizh:navigate', { detail: { view: 'incentive' } }))}
         />
       )}
 
-      {/* SUB-TAB 2: STARTER MEMBERSHIP ACTIVATION + REFERRAL HUB */}
+      {/* SUB-TAB 2: PLAN-WISE & 5-LEVEL REFERRAL HUB (WITH INDIVIDUAL CLAIM TO CENTRAL BALANCE) */}
       {activeTab === 'membership' && (
         <div className="space-y-6">
-          <MembershipActivation user={mgMember} onActivated={loadBridgeStatus} />
-          <ReferralHub user={mgMember} />
+          <ReferralHub
+            user={mgMember}
+            onOpenIncentive={() => window.dispatchEvent(new CustomEvent('magizh:navigate', { detail: { view: 'incentive' } }))}
+          />
         </div>
       )}
 
-      {/* SUB-TAB 2: SEPARATE 3-WALLET LEDGERS + TOTAL INCOME DISPLAY + WITHDRAWAL */}
-      {activeTab === 'wallets' && <WalletsRewards user={mgMember} initialFilter={initialWalletFilter} />}
+      {/* SUB-TAB 3: FALLBACK INCENTIVE VIEW IF VISITED DIRECTLY */}
+      {activeTab === 'wallets' && <WalletsRewards user={mgMember} initialFilter={initialWalletFilter} hideTopWalletCards />}
 
-      {/* SUB-TAB 3: MG LEVEL TRACKING (L1-L7, OPTION A / OPTION B) */}
-      {activeTab === 'leveltracking' && <MgLevelTracking user={mgMember} />}
-
-      {/* MODAL: EDIT ADDRESS & DUAL BANK ACCOUNTS */}
-      {isEditProfileOpen && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl border border-cream-300 p-6 max-w-lg w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-cream-200 pb-3">
-              <h3 className="text-base font-black text-darkbrown-900 flex items-center gap-2">
-                <Edit className="w-4 h-4 text-amber-600" />
-                <span>Edit Address &amp; Bank Details</span>
-              </h3>
-              <button onClick={() => setIsEditProfileOpen(false)} className="text-gray-400 hover:text-gray-700">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveProfile} className="space-y-4 text-xs">
-              <div className="space-y-2">
-                <h4 className="font-bold text-darkbrown-900 flex items-center gap-1">
-                  <Home className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Delivery Address</span>
-                </h4>
-                <input
-                  type="text"
-                  placeholder="Address Line 1"
-                  value={addressLine1}
-                  onChange={(e) => setAddressLine1(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-cream-300"
-                />
-                <div className="grid grid-cols-3 gap-2">
-                  <input type="text" placeholder="City" value={city} onChange={(e) => setCity(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300" />
-                  <input type="text" placeholder="State" value={state} onChange={(e) => setState(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300" />
-                  <input type="text" placeholder="Pincode" value={pincode} onChange={(e) => setPincode(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono" />
-                </div>
-              </div>
-
-              <div className="space-y-3 pt-2 border-t border-cream-200">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-darkbrown-900 flex items-center gap-1">
-                    <Building className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Bank Account 1</span>
-                  </h4>
-                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800 cursor-pointer">
-                    <input type="radio" name="primaryBankSlot" checked={primaryBankSlot === 1} onChange={() => setPrimaryBankSlot(1)} />
-                    <span>Primary Account</span>
-                  </label>
-                </div>
-                <input type="text" placeholder="Account Holder Name" value={bankHolderName} onChange={(e) => setBankHolderName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300" />
-                <div className="grid grid-cols-2 gap-2">
-                  <input type="text" placeholder="Bank Name" value={bankName} onChange={(e) => setBankName(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300" />
-                  <input type="text" placeholder="IFSC Code" value={bankIfsc} onChange={(e) => setBankIfsc(e.target.value.toUpperCase())} className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono uppercase" />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input type="text" placeholder="Account Number" value={bankAccountNumber} onChange={(e) => setBankAccountNumber(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono" />
-                  <input type="text" placeholder="UPI ID (e.g. name@upi)" value={upiId} onChange={(e) => setUpiId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono" />
-                </div>
-              </div>
-
-              <div className="space-y-3 pt-2 border-t border-cream-200">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-darkbrown-900 flex items-center gap-1">
-                    <Building className="w-3.5 h-3.5 text-gray-500" />
-                    <span>Bank Account 2 (Optional)</span>
-                  </h4>
-                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800 cursor-pointer">
-                    <input type="radio" name="primaryBankSlot" checked={primaryBankSlot === 2} onChange={() => setPrimaryBankSlot(2)} />
-                    <span>Primary Account</span>
-                  </label>
-                </div>
-                <input type="text" placeholder="Account 2 Holder Name" value={bankHolderName2} onChange={(e) => setBankHolderName2(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300" />
-                <div className="grid grid-cols-2 gap-2">
-                  <input type="text" placeholder="Bank 2 Name" value={bankName2} onChange={(e) => setBankName2(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300" />
-                  <input type="text" placeholder="Bank 2 IFSC Code" value={bankIfsc2} onChange={(e) => setBankIfsc2(e.target.value.toUpperCase())} className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono uppercase" />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <input type="text" placeholder="Bank 2 Account Number" value={bankAccountNumber2} onChange={(e) => setBankAccountNumber2(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono" />
-                  <input type="text" placeholder="Bank 2 UPI ID" value={upiId2} onChange={(e) => setUpiId2(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-cream-300 font-mono" />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3">
-                <button type="button" onClick={() => setIsEditProfileOpen(false)} className="px-4 py-2 rounded-xl font-bold text-gray-600 hover:bg-cream-100">
-                  Cancel
-                </button>
-                <button type="submit" disabled={isSaving} className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black shadow-md flex items-center gap-1.5">
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {/* SUB-TAB 4: PLAN-WISE LEVEL TRACKING */}
+      {activeTab === 'leveltracking' && (
+        <MgLevelTracking
+          user={mgMember}
+          onOpenIncentive={() => window.dispatchEvent(new CustomEvent('magizh:navigate', { detail: { view: 'incentive' } }))}
+        />
       )}
     </div>
   );

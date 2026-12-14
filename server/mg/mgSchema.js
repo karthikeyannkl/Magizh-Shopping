@@ -34,15 +34,62 @@ export function initMgMembershipSchema() {
     db.run(sql4);
   }
 
+  const migration005Path = path.join(__dirname, '..', '..', 'migrations', '005_unified_v4_enhancements.sql');
+  if (fs.existsSync(migration005Path)) {
+    const sql5 = fs.readFileSync(migration005Path, 'utf8');
+    db.run(sql5);
+  }
+
+  const migration006Path = path.join(__dirname, '..', '..', 'migrations', '006_plan_wise_v4_1_integrity.sql');
+  if (fs.existsSync(migration006Path)) {
+    const sql6 = fs.readFileSync(migration006Path, 'utf8');
+    db.run(sql6);
+  }
+
+  const migration007Path = path.join(__dirname, '..', '..', 'migrations', '007_v5_seniority_wallet_audit.sql');
+  if (fs.existsSync(migration007Path)) {
+    const sql7 = fs.readFileSync(migration007Path, 'utf8');
+    db.run(sql7);
+  }
+
+  const migration008Path = path.join(__dirname, '..', '..', 'migrations', '008_central_incentive_claims_and_withdrawal.sql');
+  if (fs.existsSync(migration008Path)) {
+    const sql8 = fs.readFileSync(migration008Path, 'utf8');
+    db.run(sql8);
+  }
+
+  const migration009Path = path.join(__dirname, '..', '..', 'migrations', '009_v6_3_member_id_isolation_and_level_benefits.sql');
+  if (fs.existsSync(migration009Path)) {
+    const sql9 = fs.readFileSync(migration009Path, 'utf8');
+    db.run(sql9);
+  }
+
+  const migration010Path = path.join(__dirname, '..', '..', 'migrations', '010_v6_4_plan_level_claim_and_withdrawal_methods.sql');
+  if (fs.existsSync(migration010Path)) {
+    const sql10 = fs.readFileSync(migration010Path, 'utf8');
+    db.run(sql10);
+  }
+
+  const migration011Path = path.join(__dirname, '..', '..', 'migrations', '011_v6_5_live_credit_notifications.sql');
+  if (fs.existsSync(migration011Path)) {
+    const sql11 = fs.readFileSync(migration011Path, 'utf8');
+    db.run(sql11);
+  }
+
+  applyV4AdditiveColumnsAndMultiMobileSupport(db);
   seedDefaultMgLevels(db);
   seedDefaultMgRootSponsor(db);
   seedDefaultMgPaymentConfig(db);
   seedInitialSolvencyPoolIfEmpty(db);
   seedDefaultCommissionConfigs(db);
   seedOriginalStarterPlanAndBackfill(db);
+  seedDefaultAdditionalThreePlansIfMissing(db);
+  seedDefaultEmailAndFiveLevelConfig(db);
+  seedPlanFiveLevelConfigsAndBackfillPlanIds(db);
+  seedV64CentralWithdrawalConfigAndFiveSlotsPerLevel(db);
 
   persistDatabase();
-  console.log('[MG Integration] Unified MG Membership schema (001 + 002 + 003 + 004 Multi-Plan) initialized & verified on magizh.sqlite.');
+  console.log('[MG Integration] Unified MG Membership schema (001–010 Unified V6.4 Plan-Wise Claim & 2-Method Central Withdrawal) initialized & verified on magizh.sqlite.');
 }
 
 function seedDefaultMgLevels(db) {
@@ -52,8 +99,8 @@ function seedDefaultMgLevels(db) {
   const nowIso = new Date().toISOString();
   const levels = [
     { num: 1, name: 'Level 1 (Entry)', fee: 1100.0, reqCount: 5, maxSlots: 5, slotInc: 1000.0, totalInc: 5000.0, refReq: 3 },
-    { num: 2, name: 'Level 2 (Bronze)', fee: 3500.0, reqCount: 10, maxSlots: 10, slotInc: 1000.0, totalInc: 10000.0, refReq: 6 },
-    { num: 3, name: 'Level 3 (Silver)', fee: 7000.0, reqCount: 10, maxSlots: 10, slotInc: 2000.0, totalInc: 20000.0, refReq: 9 },
+    { num: 2, name: 'Level 2 (Bronze)', fee: 3500.0, reqCount: 10, maxSlots: 5, slotInc: 2000.0, totalInc: 10000.0, refReq: 6 },
+    { num: 3, name: 'Level 3 (Silver)', fee: 7000.0, reqCount: 10, maxSlots: 5, slotInc: 4000.0, totalInc: 20000.0, refReq: 9 },
     { num: 4, name: 'Level 4 (Gold)', fee: 15000.0, reqCount: 5, maxSlots: 5, slotInc: 6000.0, totalInc: 30000.0, refReq: 12 },
     { num: 5, name: 'Level 5 (Diamond)', fee: 25000.0, reqCount: 5, maxSlots: 5, slotInc: 10000.0, totalInc: 50000.0, refReq: 15 },
     { num: 6, name: 'Level 6 (Crown)', fee: 40000.0, reqCount: 5, maxSlots: 5, slotInc: 16000.0, totalInc: 80000.0, refReq: 18 },
@@ -91,7 +138,7 @@ function seedDefaultMgRootSponsor(db) {
     INSERT OR IGNORE INTO mg_unified_wallets (
       user_id, member_id, shopping_cash_balance, mg_coin_balance,
       withdrawal_cash_balance, lifetime_earnings, updated_at
-    ) VALUES ('mg_root_001', 'MG00000', 50000.0, 10000.0, 50000.0, 110000.0, ?)
+    ) VALUES ('mg_root_001', 'MG00000', 0.0, 0.0, 0.0, 0.0, ?)
   `, [nowIso]);
 }
 
@@ -261,6 +308,11 @@ function seedOriginalStarterPlanAndBackfill(db) {
     SELECT id, shopping_user_id, member_id, sponsor_id, membership_status,
            membership_activated_at, mg_level, created_at
     FROM mg_members
+    WHERE UPPER(member_id) != 'MG00000'
+      AND (
+        membership_status IN ('ACTIVE', 'PAYMENT_SUBMITTED')
+        OR EXISTS (SELECT 1 FROM mg_membership_applications a WHERE UPPER(a.member_id) = UPPER(mg_members.member_id))
+      )
   `);
   if (membersRes[0]) {
     const starterSnap = JSON.stringify({
@@ -331,6 +383,12 @@ function seedOriginalStarterPlanAndBackfill(db) {
   if (qRes[0]) {
     for (const row of qRes[0].values) {
       const [lvl, memberId, userId, senNum, appTs, slotsEarned, curProg, counted, isHead, qStatus, cat] = row;
+      // Never duplicate queue rows that already exist for this (plan, level, member)
+      const qExists = db.exec(
+        'SELECT 1 FROM mg_plan_seniority_queues WHERE plan_id = ? AND level_number = ? AND UPPER(member_id) = UPPER(?) LIMIT 1',
+        [ORIGINAL_STARTER_PLAN_ID, lvl, memberId]
+      );
+      if (qExists[0] && qExists[0].values[0]) continue;
       const enrollmentId = `ENR-STARTER-${memberId}`;
       db.run(`
         INSERT OR IGNORE INTO mg_plan_seniority_queues (
@@ -355,6 +413,13 @@ function seedOriginalStarterPlanAndBackfill(db) {
   if (sRes[0]) {
     for (const row of sRes[0].values) {
       const [lvl, memberId, slotNum, reqCnt, compCnt, openAt, incAmt, eligSt, admRev, paySt, payDate, payUtr, admRem, cat] = row;
+      // Never duplicate slots that already exist in mg_plan_slot_records for this (plan, level, member, slot_number)!
+      const alreadyExists = db.exec(
+        'SELECT 1 FROM mg_plan_slot_records WHERE plan_id = ? AND level_number = ? AND UPPER(member_id) = UPPER(?) AND slot_number = ? LIMIT 1',
+        [ORIGINAL_STARTER_PLAN_ID, lvl, memberId, slotNum]
+      );
+      if (alreadyExists[0] && alreadyExists[0].values[0]) continue;
+
       const enrollmentId = `ENR-STARTER-${memberId}`;
       const qLookup = db.exec(
         'SELECT queue_id FROM mg_plan_seniority_queues WHERE plan_id = ? AND level_number = ? AND enrollment_id = ?',
@@ -375,5 +440,460 @@ function seedOriginalStarterPlanAndBackfill(db) {
         eligSt, admRev, paySt, payDate ?? null, payUtr ?? null, admRem ?? null, cat
       ]);
     }
+  }
+}
+
+// =============================================================================
+// MIGRATION 005 HELPERS: LOSSLESS 5-ACCOUNTS-PER-MOBILE + PROFILE + 5-LEVEL + EMAIL
+// =============================================================================
+function applyV4AdditiveColumnsAndMultiMobileSupport(db) {
+  // 1. Losslessly relax UNIQUE on users.mobile (if present) so up to 5 Member IDs can share a mobile
+  try {
+    const tblRes = db.exec("SELECT sql FROM sqlite_master WHERE type='table' AND name='users'");
+    const usersSql = tblRes[0]?.values?.[0]?.[0] || '';
+    if (/mobile\s+TEXT\s+UNIQUE/i.test(usersSql)) {
+      const infoRes = db.exec('PRAGMA table_info(users)');
+      const cols = (infoRes[0]?.values || []).map((r) => ({
+        name: r[1],
+        type: r[2] || 'TEXT',
+        notnull: r[3] === 1,
+        dflt: r[4],
+        pk: r[5] === 1,
+      }));
+      const colNames = cols.map((c) => `"${c.name}"`).join(', ');
+      const colDefs = cols.map((c) => {
+        let def = `"${c.name}" ${c.type}`;
+        if (c.pk) def += ' PRIMARY KEY';
+        if (c.name === 'email') def += ' UNIQUE';
+        if (c.notnull && !c.pk) def += ' NOT NULL';
+        if (c.dflt !== null && c.dflt !== undefined) def += ` DEFAULT ${c.dflt}`;
+        return def;
+      }).join(',\n  ');
+
+      db.run('PRAGMA foreign_keys = OFF;');
+      db.run('BEGIN TRANSACTION;');
+      try {
+        db.run(`CREATE TABLE users_v4_migrated (\n  ${colDefs}\n);`);
+        db.run(`INSERT INTO users_v4_migrated (${colNames}) SELECT ${colNames} FROM users;`);
+        db.run('DROP TABLE users;');
+        db.run('ALTER TABLE users_v4_migrated RENAME TO users;');
+        db.run('CREATE INDEX IF NOT EXISTS idx_users_mobile ON users(mobile);');
+        db.run('CREATE INDEX IF NOT EXISTS idx_users_member_id ON users(member_id);');
+        db.run('COMMIT;');
+        console.log('[Migration 005] Losslessly updated users table to allow up to 5 separate MG Member IDs per mobile number.');
+      } catch (migErr) {
+        try { db.run('ROLLBACK;'); } catch (_) {}
+        console.error('[Migration 005] users table rebuild rolled back safely:', migErr.message);
+      } finally {
+        db.run('PRAGMA foreign_keys = ON;');
+      }
+    } else {
+      db.run('CREATE INDEX IF NOT EXISTS idx_users_mobile ON users(mobile);');
+      db.run('CREATE INDEX IF NOT EXISTS idx_users_member_id ON users(member_id);');
+    }
+  } catch (err) {
+    console.warn('[Migration 005] users mobile-limit check note:', err.message);
+  }
+
+  const addColsIfMissing = (tableName, colsSpec) => {
+    try {
+      const info = db.exec(`PRAGMA table_info(${tableName})`);
+      if (!info[0]) return;
+      const existing = new Set(info[0].values.map((v) => v[1]));
+      for (const [col, def] of colsSpec) {
+        if (!existing.has(col)) {
+          try { db.run(`ALTER TABLE ${tableName} ADD COLUMN ${col} ${def};`); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  };
+
+  addColsIfMissing('users', [
+    ['dob', "TEXT DEFAULT ''"],
+    ['date_of_birth', "TEXT DEFAULT ''"],
+    ['door_number', "TEXT DEFAULT ''"],
+    ['street', "TEXT DEFAULT ''"],
+    ['area', "TEXT DEFAULT ''"],
+    ['city', "TEXT DEFAULT ''"],
+    ['district', "TEXT DEFAULT ''"],
+    ['state', "TEXT DEFAULT ''"],
+    ['pincode', "TEXT DEFAULT ''"],
+    ['email_verified_at', 'TEXT'],
+    ['account_activated_at', 'TEXT'],
+  ]);
+
+  addColsIfMissing('mg_members', [
+    ['dob', "TEXT DEFAULT ''"],
+    ['date_of_birth', "TEXT DEFAULT ''"],
+    ['door_number', "TEXT DEFAULT ''"],
+    ['street', "TEXT DEFAULT ''"],
+    ['area', "TEXT DEFAULT ''"],
+    ['district', "TEXT DEFAULT ''"],
+    ['email_verified', 'INTEGER NOT NULL DEFAULT 0'],
+    ['email_verified_at', 'TEXT'],
+  ]);
+
+  addColsIfMissing('mg_commission_config', [
+    ['l5_percent', 'REAL NOT NULL DEFAULT 0.0'],
+    ['l5_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+    ['max_total_commission_percent', 'REAL NOT NULL DEFAULT 30.0'],
+  ]);
+
+  addColsIfMissing('mg_membership_plans', [
+    ['referral_tier5_amount', 'REAL NOT NULL DEFAULT 0.0'],
+  ]);
+
+  addColsIfMissing('mg_unified_wallet_transactions', [
+    ['plan_id', 'TEXT DEFAULT NULL'],
+  ]);
+
+  addColsIfMissing('mg_incentive_withdrawal_requests', [
+    ['plan_id', "TEXT DEFAULT 'PLAN_STARTER_1100'"],
+  ]);
+
+  addColsIfMissing('mg_plan_slot_records', [
+    ['triggering_queue_id', 'INTEGER DEFAULT NULL'],
+    ['triggering_member_id', 'TEXT DEFAULT NULL'],
+    ['wallet_credited', 'INTEGER NOT NULL DEFAULT 0'],
+    ['wallet_tx_ref', 'TEXT DEFAULT NULL'],
+  ]);
+
+  addColsIfMissing('mg_plan_five_level_config', [
+    ['compliance_payout_mode', "TEXT NOT NULL DEFAULT 'STAGING_TEST'"],
+  ]);
+
+  // V6.3: Member-ID Order Isolation & Atomic Idempotency columns on orders
+  addColsIfMissing('orders', [
+    ['member_id', 'TEXT DEFAULT NULL'],
+    ['idempotency_key', 'TEXT DEFAULT NULL'],
+  ]);
+  try {
+    db.run('CREATE INDEX IF NOT EXISTS idx_orders_member_id ON orders(member_id);');
+    db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_idempotency_key ON orders(idempotency_key) WHERE idempotency_key IS NOT NULL;');
+    // Backfill orders.member_id strictly by exact customer_id = users.id (NEVER by phone!)
+    db.run(`
+      UPDATE orders
+      SET member_id = (
+        SELECT UPPER(COALESCE(m.member_id, u.member_id))
+        FROM users u
+        LEFT JOIN mg_members m ON m.shopping_user_id = u.id
+        WHERE u.id = orders.customer_id
+        LIMIT 1
+      )
+      WHERE member_id IS NULL AND customer_id IS NOT NULL
+    `);
+  } catch (_) {}
+
+  // V6.3: Plan-Wise Level Benefit Configuration columns (independently editable per Plan x Level)
+  addColsIfMissing('mg_plan_level_configurations', [
+    ['shopping_cash_percent', 'REAL NOT NULL DEFAULT 0.0'],
+    ['shopping_cash_amount', 'REAL NOT NULL DEFAULT 0.0'],
+    ['mg_coin_percent', 'REAL NOT NULL DEFAULT 0.0'],
+    ['mg_coin_amount', 'REAL NOT NULL DEFAULT 0.0'],
+    ['level_incentive_percent', 'REAL NOT NULL DEFAULT 0.0'],
+    ['round_total_incentive', 'REAL NOT NULL DEFAULT 0.0'],
+  ]);
+  try {
+    // Initialize round_total_incentive from total_level_incentive where not yet customized
+    db.run(`
+      UPDATE mg_plan_level_configurations
+      SET round_total_incentive = total_level_incentive
+      WHERE round_total_incentive = 0 AND total_level_incentive > 0
+    `);
+    // Initialize Level 1 Shopping Cash & MG Coin amounts from each plan's configured activation benefits where 0
+    db.run(`
+      UPDATE mg_plan_level_configurations
+      SET shopping_cash_amount = COALESCE((SELECT p.activation_shopping_cash FROM mg_membership_plans p WHERE p.plan_id = mg_plan_level_configurations.plan_id), 0),
+          mg_coin_amount = COALESCE((SELECT p.activation_mg_coins FROM mg_membership_plans p WHERE p.plan_id = mg_plan_level_configurations.plan_id), 0)
+      WHERE level_number = 1 AND shopping_cash_amount = 0 AND mg_coin_amount = 0
+    `);
+  } catch (_) {}
+
+  addColsIfMissing('mg_central_withdrawal_requests', [
+    ['withdrawal_method', "TEXT DEFAULT ''"],
+    ['eligible_base_amount', 'REAL NOT NULL DEFAULT 0.0'],
+    ['bonus_percent_applied', 'REAL NOT NULL DEFAULT 0.0'],
+    ['bonus_amount', 'REAL NOT NULL DEFAULT 0.0'],
+    ['shopping_cash_credit_amount', 'REAL NOT NULL DEFAULT 0.0'],
+    ['bank_split_percent_applied', 'REAL NOT NULL DEFAULT 0.0'],
+    ['shopping_cash_split_percent_applied', 'REAL NOT NULL DEFAULT 0.0'],
+    ['bank_payout_amount', 'REAL NOT NULL DEFAULT 0.0'],
+    ['shopping_cash_tx_ref', "TEXT DEFAULT ''"],
+    ['idempotency_key', 'TEXT'],
+  ]);
+  try {
+    db.run(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_central_wd_idempotency_key
+      ON mg_central_withdrawal_requests (idempotency_key)
+      WHERE idempotency_key IS NOT NULL AND idempotency_key != ''
+    `);
+  } catch (_) {}
+}
+
+function seedDefaultAdditionalThreePlansIfMissing(db) {
+  const nowIso = new Date().toISOString();
+  const defaults = [
+    {
+      plan_id: 'PLAN_GROWTH_2000',
+      plan_code: 'GROWTH',
+      plan_name: 'Growth Plan',
+      joining_amount: 2000.0,
+      duration_type: '1_YEAR',
+      duration_days: 365,
+      description: 'Annual Growth Membership with independent Level 1–7 tracking, seniority queue, slot incentives & MG Coin allocation.',
+      benefits: [
+        'Independent Growth Level 1–7 Seniority Queue',
+        '1 Year Validity + 15-Day Grace Period',
+        '500 MG Coins + ₹500 Shopping Cash Allocation on Activation',
+        'Dedicated Growth Plan Dashboard & Slot Tracking'
+      ],
+      activation_shopping_cash: 500.0,
+      activation_mg_coins: 500.0,
+      referral_payout_enabled: 0,
+      scale: 1.8,
+    },
+    {
+      plan_id: 'PLAN_PREMIUM_3000',
+      plan_code: 'PREMIUM',
+      plan_name: 'Premium Plan',
+      joining_amount: 3000.0,
+      duration_type: '6_MONTHS',
+      duration_days: 180,
+      description: 'Half-Yearly Premium Membership with independent Level 1–7 tracking, higher slot payouts & MG Coin allocation.',
+      benefits: [
+        'Independent Premium Level 1–7 Seniority Queue',
+        '6 Months Validity + 15-Day Grace Period',
+        '1,000 MG Coins Allocation on Activation',
+        'Priority Premium Slot Rewards & Tracking'
+      ],
+      activation_shopping_cash: 0.0,
+      activation_mg_coins: 1000.0,
+      referral_payout_enabled: 0,
+      scale: 2.7,
+    },
+    {
+      plan_id: 'PLAN_ELITE_5000',
+      plan_code: 'ELITE',
+      plan_name: 'Elite Plan',
+      joining_amount: 5000.0,
+      duration_type: '1_YEAR',
+      duration_days: 365,
+      description: 'Top-tier Elite Membership with independent Level 1–7 seniority tracking and highest slot reward structure.',
+      benefits: [
+        'Independent Elite Level 1–7 Seniority Queue',
+        '1 Year Validity + 15-Day Grace Period',
+        '2,000 MG Coins Allocation on Activation',
+        'Highest Level 1–7 Slot Incentive Structure'
+      ],
+      activation_shopping_cash: 0.0,
+      activation_mg_coins: 2000.0,
+      referral_payout_enabled: 0,
+      scale: 4.5,
+    },
+  ];
+
+  const round100 = (n) => Math.max(100, Math.round(n / 100) * 100);
+
+  for (const p of defaults) {
+    const exists = db.exec('SELECT plan_id FROM mg_membership_plans WHERE plan_id = ? OR UPPER(plan_code) = ?', [p.plan_id, p.plan_code]);
+    if (exists[0] && exists[0].values[0]) continue;
+
+    db.run(`
+      INSERT INTO mg_membership_plans (
+        plan_id, plan_code, plan_name, joining_amount, duration_type, duration_days,
+        grace_period_days, description, benefits_json, status, is_original_plan,
+        activation_shopping_cash, activation_mg_coins, referral_payout_enabled,
+        referral_tier1_amount, referral_tier2_amount, referral_tier3_amount, referral_tier4_amount, referral_tier5_amount,
+        current_version, created_by, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, 15, ?, ?, 'ACTIVE', 0, ?, ?, ?, 20.0, 30.0, 50.0, 100.0, 0.0, 1, 'System', ?, ?)
+    `, [
+      p.plan_id, p.plan_code, p.plan_name, p.joining_amount, p.duration_type, p.duration_days,
+      p.description, JSON.stringify(p.benefits),
+      p.activation_shopping_cash, p.activation_mg_coins, p.referral_payout_enabled,
+      nowIso, nowIso
+    ]);
+
+    db.run(`
+      INSERT OR IGNORE INTO mg_membership_plan_versions (
+        plan_id, version_number, config_snapshot_json, changed_by, change_reason, created_at
+      ) VALUES (?, 1, ?, 'System', 'Initial default 4-plan catalog seed', ?)
+    `, [p.plan_id, JSON.stringify(p), nowIso]);
+
+    const lvls = [
+      { n: 1, name: 'Level 1 (Entry)', fee: p.joining_amount, req: 5, slots: 5, inc: round100(1000 * p.scale), ref: 3 },
+      { n: 2, name: 'Level 2 (Bronze)', fee: round100(3500 * p.scale), req: 10, slots: 5, inc: round100(2000 * p.scale), ref: 6 },
+      { n: 3, name: 'Level 3 (Silver)', fee: round100(7000 * p.scale), req: 10, slots: 5, inc: round100(4000 * p.scale), ref: 9 },
+      { n: 4, name: 'Level 4 (Gold)', fee: round100(15000 * p.scale), req: 5, slots: 5, inc: round100(6000 * p.scale), ref: 12 },
+      { n: 5, name: 'Level 5 (Diamond)', fee: round100(25000 * p.scale), req: 5, slots: 5, inc: round100(10000 * p.scale), ref: 15 },
+      { n: 6, name: 'Level 6 (Crown)', fee: round100(40000 * p.scale), req: 5, slots: 5, inc: round100(16000 * p.scale), ref: 18 },
+      { n: 7, name: 'Level 7 (Ambassador)', fee: round100(60000 * p.scale), req: 5, slots: 5, inc: round100(24000 * p.scale), ref: 21 },
+    ];
+    for (const l of lvls) {
+      db.run(`
+        INSERT OR IGNORE INTO mg_plan_level_configurations (
+          plan_id, level_number, name, upgrade_amount, required_qualifying_count,
+          max_slots_per_member, incentive_amount_per_slot, total_level_incentive,
+          referral_qualification_required, option_a_enabled, option_b_enabled, status, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'ACTIVE', ?, ?)
+      `, [p.plan_id, l.n, l.name, l.fee, l.req, l.slots, l.inc, l.slots * l.inc, l.ref, nowIso, nowIso]);
+    }
+  }
+}
+
+function seedDefaultEmailAndFiveLevelConfig(db) {
+  const nowIso = new Date().toISOString();
+
+  const defaultCustomerEvents = {
+    REGISTRATION_SUCCESS: true,
+    EMAIL_VERIFICATION: true,
+    ACCOUNT_ACTIVATION: true,
+    NEW_LOGIN: true,
+    PASSWORD_CHANGE: true,
+    MEMBERSHIP_APPLICATION_SUBMITTED: true,
+    PAYMENT_SUBMITTED: true,
+    PAYMENT_APPROVED: true,
+    PAYMENT_REJECTED: true,
+    PLAN_ACTIVATION: true,
+    PLAN_EXPIRY_REMINDER: true,
+    REFERRAL_REGISTRATION: true,
+    WALLET_CREDIT: true,
+    WITHDRAWAL_REQUEST: true,
+    WITHDRAWAL_STATUS: true,
+    LEVEL_UPGRADE: true,
+    LEVEL_COMPLETION: true,
+  };
+  const defaultAdminEvents = {
+    ADMIN_NEW_MEMBER_REGISTRATION: true,
+    ADMIN_NEW_PAYMENT_SUBMISSION: true,
+    ADMIN_PENDING_PAYMENT_APPROVAL: true,
+    ADMIN_REFERRAL_ATTENTION: true,
+    ADMIN_WITHDRAWAL_REQUEST: true,
+    ADMIN_MEMBERSHIP_EVENT: true,
+  };
+
+  db.run(`
+    INSERT OR IGNORE INTO mg_email_settings (
+      setting_id, provider_name, smtp_host, smtp_port, smtp_secure, smtp_user,
+      smtp_pass_configured, smtp_pass_stored, from_name, from_email,
+      admin_notification_email, notifications_enabled,
+      customer_events_json, admin_events_json, updated_by, updated_at
+    ) VALUES (1, 'SMTP', ?, ?, ?, ?, ?, '', 'Magizh Shopping & MG Membership', ?, 'admin@magizh.in', 1, ?, ?, 'System', ?)
+  `, [
+    process.env.SMTP_HOST || '',
+    parseInt(process.env.SMTP_PORT || '587', 10),
+    process.env.SMTP_SECURE === 'true' ? 1 : 0,
+    process.env.SMTP_USER || '',
+    process.env.SMTP_PASS ? 1 : 0,
+    process.env.EMAIL_FROM || 'no-reply@magizhgroup.in',
+    JSON.stringify(defaultCustomerEvents),
+    JSON.stringify(defaultAdminEvents),
+    nowIso
+  ]);
+
+  db.run(`
+    INSERT OR IGNORE INTO mg_five_level_referral_config (
+      config_id, max_levels,
+      l1_enabled, l2_enabled, l3_enabled, l4_enabled, l5_enabled,
+      l1_rate_percent, l2_rate_percent, l3_rate_percent, l4_rate_percent, l5_rate_percent,
+      max_total_allocation_percent,
+      starter_l1_flat_amount, starter_l2_flat_amount, starter_l3_flat_amount, starter_l4_flat_amount, starter_l5_flat_amount,
+      compliance_reviewed, compliance_notes, updated_by, updated_at
+    ) VALUES (
+      1, 5,
+      1, 1, 1, 1, 0,
+      2.0, 3.0, 5.0, 10.0, 0.0,
+      30.0,
+      20.0, 30.0, 50.0, 100.0, 0.0,
+      0,
+      'Level 5 commission defaults to 0% (DISABLED). Obtain Indian legal & compliance review before enabling or modifying referral commissions.',
+      'System', ?
+    )
+  `, [nowIso]);
+}
+
+function seedPlanFiveLevelConfigsAndBackfillPlanIds(db) {
+  const nowIso = new Date().toISOString();
+  try {
+    const plansRes = db.exec(`
+      SELECT plan_id, referral_payout_enabled,
+             referral_tier1_amount, referral_tier2_amount, referral_tier3_amount, referral_tier4_amount,
+             COALESCE(referral_tier5_amount, 0.0)
+      FROM mg_membership_plans
+    `);
+    if (plansRes[0]) {
+      for (const row of plansRes[0].values) {
+        const [planId, payoutEn, t1, t2, t3, t4, t5] = row;
+        db.run(`
+          INSERT OR IGNORE INTO mg_plan_five_level_config (
+            plan_id,
+            l1_enabled, l2_enabled, l3_enabled, l4_enabled, l5_enabled,
+            l1_amount, l2_amount, l3_amount, l4_amount, l5_amount,
+            l1_percent, l2_percent, l3_percent, l4_percent, l5_percent,
+            max_total_percent, payout_enabled, updated_by, updated_at
+          ) VALUES (?, 1, 1, 1, 1, 0, ?, ?, ?, ?, ?, 2.0, 3.0, 5.0, 10.0, 0.0, 30.0, ?, 'System', ?)
+        `, [planId, Number(t1 ?? 20), Number(t2 ?? 30), Number(t3 ?? 50), Number(t4 ?? 100), Number(t5 ?? 0), payoutEn ? 1 : 0, nowIso]);
+      }
+    }
+
+    // Idempotent backfill of plan_id on wallet transactions where reference_id matches an enrollment_id
+    db.run(`
+      UPDATE mg_unified_wallet_transactions
+      SET plan_id = (
+        SELECT e.plan_id FROM mg_member_plan_enrollments e
+        WHERE e.enrollment_id = mg_unified_wallet_transactions.reference_id
+        LIMIT 1
+      )
+      WHERE plan_id IS NULL AND reference_id LIKE 'ENR-%'
+    `);
+    // Legacy Starter activation bonuses / referrals without ENR- prefix belong strictly to PLAN_STARTER_1100
+    db.run(`
+      UPDATE mg_unified_wallet_transactions
+      SET plan_id = 'PLAN_STARTER_1100'
+      WHERE plan_id IS NULL
+        AND (category IN ('MEMBERSHIP_ACTIVATION_BONUS', 'REFERRAL_INCENTIVE') OR reference_id LIKE 'APP-%')
+    `);
+  } catch (err) {
+    console.warn('[Migration 006] plan_id backfill note:', err.message);
+  }
+}
+
+function seedV64CentralWithdrawalConfigAndFiveSlotsPerLevel(db) {
+  const nowIso = new Date().toISOString();
+  try {
+    // 1. Seed Admin-Configurable Central Withdrawal Methods (20% Shopping Cash Bonus, 70% Bank / 30% Shopping Cash)
+    db.run(`
+      INSERT OR IGNORE INTO mg_central_withdrawal_config (
+        id, shopping_cash_bonus_percent, bank_split_percent, shopping_cash_split_percent,
+        option1_enabled, option2_enabled, min_withdrawal_amount, auto_approve_enabled,
+        updated_by, updated_at
+      ) VALUES (1, 20.0, 70.0, 30.0, 1, 1, 1000.0, 0, 'System', ?)
+    `, [nowIso]);
+
+    // 2. Align every Plan's 7 Levels to exactly 5 Slots per Level (preserving round_total_incentive & total_level_incentive)
+    //    and enforce default Level-wise referral schedule (L1:3, L2:6, L3:9, L4:12, L5:15, L6:18, L7:21)
+    db.run(`
+      UPDATE mg_plan_level_configurations
+      SET incentive_amount_per_slot = CASE
+            WHEN total_level_incentive > 0 THEN ROUND(total_level_incentive / 5.0, 2)
+            WHEN round_total_incentive > 0 THEN ROUND(round_total_incentive / 5.0, 2)
+            ELSE incentive_amount_per_slot
+          END,
+          max_slots_per_member = 5,
+          updated_at = ?
+      WHERE max_slots_per_member != 5 AND level_number BETWEEN 1 AND 7
+    `, [nowIso]);
+
+    db.run(`
+      UPDATE mg_membership_levels
+      SET incentive_amount_per_slot = CASE
+            WHEN total_level_incentive > 0 THEN ROUND(total_level_incentive / 5.0, 2)
+            ELSE incentive_amount_per_slot
+          END,
+          max_slots_per_member = 5,
+          updated_at = ?
+      WHERE max_slots_per_member != 5 AND level_number BETWEEN 1 AND 7
+    `, [nowIso]);
+  } catch (err) {
+    console.warn('[Migration 010] V6.4 seed/alignment note:', err.message);
   }
 }

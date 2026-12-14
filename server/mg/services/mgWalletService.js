@@ -1,4 +1,5 @@
 import { getDb, persistDatabase } from '../../db.js';
+import { mgEmailService } from './mgEmailService.js';
 
 export const mgWalletService = {
   // 1. Get Member Wallets
@@ -33,13 +34,27 @@ export const mgWalletService = {
     };
   },
 
-  // 2. Get Transaction History
-  getTransactions(memberId, limit = 50) {
+  // 2. Get Transaction History (with source Plan Name & optional planId filter)
+  getTransactions(memberId, limit = 50, planId = null) {
     const db = getDb();
     if (!db) return [];
 
     const cleanMemberId = memberId.trim().toUpperCase();
-    const res = db.exec('SELECT * FROM mg_unified_wallet_transactions WHERE UPPER(member_id) = ? ORDER BY tx_id DESC LIMIT ?', [cleanMemberId, limit]);
+    let sql = `
+      SELECT t.*, p.plan_name, p.plan_code
+      FROM mg_unified_wallet_transactions t
+      LEFT JOIN mg_membership_plans p ON p.plan_id = t.plan_id
+      WHERE UPPER(t.member_id) = ?
+    `;
+    const params = [cleanMemberId];
+    if (planId && planId !== 'ALL') {
+      sql += ' AND t.plan_id = ?';
+      params.push(String(planId).trim());
+    }
+    sql += ' ORDER BY t.tx_id DESC LIMIT ?';
+    params.push(Number(limit) || 50);
+
+    const res = db.exec(sql, params);
     if (!res[0]) return [];
 
     const cols = res[0].columns;
@@ -105,6 +120,29 @@ export const mgWalletService = {
     ]);
 
     persistDatabase();
+
+    // Non-blocking transactional email on Admin wallet credit
+    if (type === 'CREDIT') {
+      try {
+        const mRes = db.exec('SELECT name, email FROM mg_members WHERE UPPER(member_id) = ?', [cleanMemberId]);
+        if (mRes[0] && mRes[0].values[0] && mRes[0].values[0][1]) {
+          mgEmailService.dispatchSafe({
+            eventType: 'WALLET_CREDIT',
+            recipientRole: 'CUSTOMER',
+            recipientEmail: mRes[0].values[0][1],
+            memberId: cleanMemberId,
+            templateData: {
+              name: mRes[0].values[0][0],
+              memberId: cleanMemberId,
+              amount: amt,
+              walletName: walletType.replace('_', ' '),
+              description: description || `Admin credit by ${adminId}`
+            }
+          });
+        }
+      } catch (_) {}
+    }
+
     return {
       memberId: cleanMemberId,
       walletType,
@@ -114,7 +152,7 @@ export const mgWalletService = {
     };
   },
 
-  // 4. Submit Referral Income Withdrawal Request (Min ₹500, Bank Details)
+  // 4. Submit Referral Income Withdrawal Request (Min ₹1,000, Bank Details)
   submitReferralIncomeWithdrawal(memberId, amount, bankDetails = {}) {
     const db = getDb();
     if (!db) throw new Error('Database not initialized');
@@ -122,13 +160,41 @@ export const mgWalletService = {
     const cleanMemberId = memberId.trim().toUpperCase();
     const reqAmount = Number(amount);
 
-    if (isNaN(reqAmount) || reqAmount < 500) {
-      throw new Error('Minimum Referral Income withdrawal amount is ₹500.');
+    if (isNaN(reqAmount) || reqAmount < 1000) {
+      throw new Error('Minimum withdrawal amount is ₹1,000.');
     }
 
     const wallet = this.getWallets(cleanMemberId);
     if (!wallet || wallet.withdrawalCashBalance < reqAmount) {
-      throw new Error(`Insufficient Referral Income balance. Available: ₹${wallet?.withdrawalCashBalance || 0}, Requested: ₹${reqAmount}`);
+      throw new Error(`Insufficient wallet balance. Available: ₹${wallet?.withdrawalCashBalance || 0}, Requested: ₹${reqAmount}`);
+    }
+
+    // Strict V6 Eligibility Guard: Direct Referral Withdrawal can ONLY withdraw eligible credited Referral Income,
+    // NEVER bypassing Level Tracking eligibility rules to withdraw locked/unqualified Level Processing slots!
+    const refCredited5 = Number(db.exec(
+      "SELECT COALESCE(SUM(commission_amount), 0) FROM mg_five_level_referral_ledger WHERE UPPER(beneficiary_member_id) = ? AND commission_status IN ('CREDITED', 'PAID')",
+      [cleanMemberId]
+    )[0]?.values?.[0]?.[0] || 0);
+    const refCreditedLegacy = Number(db.exec(
+      'SELECT COALESCE(SUM(incentive_amount), 0) FROM mg_four_tier_referral_ledger WHERE UPPER(beneficiary_member_id) = ?',
+      [cleanMemberId]
+    )[0]?.values?.[0]?.[0] || 0);
+    const refWithdrawnOrPending = Number(db.exec(
+      "SELECT COALESCE(SUM(requested_cash_withdrawal), 0) FROM mg_incentive_withdrawal_requests WHERE UPPER(member_id) = ? AND (request_code LIKE 'REF-WD-%' OR admin_remarks = 'REFERRAL_INCOME_CASHOUT') AND admin_review_status != 'REJECTED'",
+      [cleanMemberId]
+    )[0]?.values?.[0]?.[0] || 0);
+    const adminManualCredits = Number(db.exec(
+      "SELECT COALESCE(SUM(amount), 0) FROM mg_unified_wallet_transactions WHERE UPPER(member_id) = ? AND wallet_type = 'WITHDRAWAL_CASH' AND type = 'CREDIT' AND category = 'ADMIN_ADJUSTMENT'",
+      [cleanMemberId]
+    )[0]?.values?.[0]?.[0] || 0);
+    const availableReferralEligible = Math.min(
+      Number(wallet.withdrawalCashBalance || 0),
+      Math.max(0, Math.round((refCredited5 + refCreditedLegacy + adminManualCredits - refWithdrawnOrPending) * 100) / 100)
+    );
+    if (reqAmount > availableReferralEligible) {
+      throw new Error(
+        `Withdrawal blocked by eligibility rules: Eligible Referral Income available for direct withdrawal is ₹${availableReferralEligible} (Requested: ₹${reqAmount}). Locked Level/Seniority Processing incentives require Level Slot + Direct Referral qualification via Option A / Option B and Admin Approval.`
+      );
     }
 
     const {
@@ -184,6 +250,33 @@ export const mgWalletService = {
     ]);
 
     persistDatabase();
+
+    // Non-blocking withdrawal request notifications (strictly masked bank account number!)
+    try {
+      const mRes = db.exec('SELECT name, email FROM mg_members WHERE UPPER(member_id) = ?', [cleanMemberId]);
+      const mName = mRes[0]?.values[0]?.[0] || 'Member';
+      const mEmail = mRes[0]?.values[0]?.[1] || '';
+      const maskedAcc = accountNumber.trim().length > 4
+        ? `${'X'.repeat(Math.max(4, accountNumber.trim().length - 4))}${accountNumber.trim().slice(-4)}`
+        : 'XXXX';
+      if (mEmail) {
+        mgEmailService.dispatchSafe({
+          eventType: 'WITHDRAWAL_REQUEST',
+          recipientRole: 'CUSTOMER',
+          recipientEmail: mEmail,
+          memberId: cleanMemberId,
+          idempotencyKey: `WD_REQ:${reqCode}`,
+          templateData: { name: mName, memberId: cleanMemberId, amount: reqAmount, maskedAccountNumber: maskedAcc }
+        });
+      }
+      mgEmailService.dispatchSafe({
+        eventType: 'ADMIN_WITHDRAWAL_REQUEST',
+        recipientRole: 'ADMIN',
+        memberId: cleanMemberId,
+        idempotencyKey: `ADMIN_WD_REQ:${reqCode}`,
+        templateData: { name: mName, memberId: cleanMemberId, amount: reqAmount }
+      });
+    } catch (_) {}
 
     return {
       success: true,

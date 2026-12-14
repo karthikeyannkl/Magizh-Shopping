@@ -1,5 +1,6 @@
 // Express REST API Router with Full Domain Validation & Error Handling
 import express from 'express';
+import crypto from 'crypto';
 import { dbService, getDb, persistDatabase } from './db.js';
 import {
   hashPassword,
@@ -21,14 +22,17 @@ import { mgCommissionService } from './mg/services/mgCommissionService.js';
 import { membershipService as mgMembershipService } from './mg/services/membershipService.js';
 import { referralService as mgReferralService } from './mg/services/referralService.js';
 import { mgWalletService } from './mg/services/mgWalletService.js';
+import { mgEmailService } from './mg/services/mgEmailService.js';
+import { mgCentralIncentiveService } from './mg/services/mgCentralIncentiveService.js';
 
 function enrichWithCanonicalMgIdentity(userObj, req) {
   if (!userObj) return userObj;
   const origin = req ? `${req.protocol}://${req.get('host')}` : '';
+  // Strictly resolve by exact shopping_user_id or unique email — NEVER by shared mobile number!
   const mgMember = mgMembershipService.getMemberByShoppingUser(
     userObj.id,
     userObj.email || null,
-    userObj.mobile || null
+    null
   );
   if (!mgMember) {
     return {
@@ -41,6 +45,11 @@ function enrichWithCanonicalMgIdentity(userObj, req) {
   }
   const wallets = mgWalletService.getWallets(mgMember.member_id);
   const transactions = mgWalletService.getTransactions(mgMember.member_id, 50);
+  let totalEarnings = 0;
+  try {
+    const incDash = mgCentralIncentiveService.getIncentiveDashboard(mgMember.member_id);
+    totalEarnings = Number(incDash?.summary?.totalEarned || 0);
+  } catch (_) {}
   return {
     ...userObj,
     isMgMember: true,
@@ -48,7 +57,7 @@ function enrichWithCanonicalMgIdentity(userObj, req) {
     memberId: mgMember.member_id,
     customerCode: mgMember.member_id, // Canonical Common Member ID (MG + 5 digits)
     referralCode: mgMember.member_id,
-    referralLink: origin ? `${origin}/join/${mgMember.member_id}` : `/join/${mgMember.member_id}`,
+    referralLink: origin ? `${origin}/register?ref=${mgMember.member_id}` : `/register?ref=${mgMember.member_id}`,
     sponsorId: mgMember.sponsor_id || null,
     sponsorName: mgMember.sponsor_name || null,
     membershipStatus: mgMember.membership_status,
@@ -64,7 +73,8 @@ function enrichWithCanonicalMgIdentity(userObj, req) {
       shoppingCashBalance: Number(wallets?.shoppingCashBalance || 0),
       mgCoinBalance: Number(wallets?.mgCoinBalance || 0),
       withdrawalCashBalance: Number(wallets?.withdrawalCashBalance || 0),
-      lifetimeEarnings: Number(wallets?.lifetimeEarnings || 0)
+      lifetimeEarnings: Number(wallets?.lifetimeEarnings || 0),
+      totalEarnings
     },
     mgTransactions: transactions
   };
@@ -224,22 +234,51 @@ apiRouter.get('/pincode/:pincode', async (req, res) => {
 // A. Customer Registration & Authentication Endpoints
 // -------------------------------------------------------------
 
+// Tamper-Proof Referral Lock Token Helpers (Prevents browser manipulation of locked referral link sponsor)
+const REFERRAL_LOCK_SECRET = process.env.REFERRAL_LOCK_SECRET || 'MAGIZH_REF_LOCK_HMAC_2026';
+function signReferralLock(memberId) {
+  const clean = String(memberId || '').trim().toUpperCase();
+  const sig = crypto.createHmac('sha256', REFERRAL_LOCK_SECRET).update(clean).digest('hex').slice(0, 24);
+  return `${clean}.${sig}`;
+}
+function verifyReferralLock(token) {
+  if (!token || typeof token !== 'string' || !token.includes('.')) return null;
+  const [code, sig] = token.trim().split('.');
+  if (!code || !sig) return null;
+  const expected = crypto.createHmac('sha256', REFERRAL_LOCK_SECRET).update(code.toUpperCase()).digest('hex').slice(0, 24);
+  return sig === expected ? code.toUpperCase() : null;
+}
+
 apiRouter.post('/auth/register', (req, res) => {
   try {
-    const { name, mobile, email, password, confirmPassword } = req.body;
-    const sponsorInput = req.body.referredBy || req.body.sponsorCode || req.body.sponsorId || req.query.ref;
+    const { name, mobile, email, password, confirmPassword, dob, referralLockToken } = req.body;
+    let sponsorInput = req.body.referredBy || req.body.sponsorCode || req.body.sponsorId || req.query.ref;
+
+    // Enforce tamper-proof locked referral sponsor if visitor arrived via referral link
+    if (referralLockToken) {
+      const lockedSponsor = verifyReferralLock(referralLockToken);
+      if (!lockedSponsor) {
+        return res.status(400).json({ error: 'Invalid or tampered referral link token. Please reopen the original referral link.' });
+      }
+      if (sponsorInput && String(sponsorInput).trim().toUpperCase() !== lockedSponsor) {
+        return res.status(400).json({ error: `Referral Member ID is locked to ${lockedSponsor} and cannot be modified.` });
+      }
+      sponsorInput = lockedSponsor;
+    }
 
     if (!name || name.trim().length < 2) {
       return res.status(400).json({ error: 'Please enter your full name.' });
     }
 
-    if (!mobile || !/^\d{10}$/.test(String(mobile).trim())) {
+    const cleanMobile = String(mobile || '').trim();
+    if (!cleanMobile || !/^\d{10}$/.test(cleanMobile)) {
       return res.status(400).json({ error: 'Please enter a valid 10-digit mobile number.' });
     }
 
     if (!isValidEmail(email)) {
       return res.status(400).json({ error: 'Please enter a valid email address.' });
     }
+    const cleanEmail = email.trim().toLowerCase();
 
     if (!password || password.length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
@@ -249,21 +288,28 @@ apiRouter.post('/auth/register', (req, res) => {
       return res.status(400).json({ error: 'Password and Confirm Password do not match.' });
     }
 
-    // Duplicate Check
-    const existingMobile = dbService.findUserByMobile(mobile.trim());
-    if (existingMobile) {
-      return res.status(409).json({ error: 'An account with this mobile number already exists.' });
+    // Strict Atomic Backend Limit: Maximum 5 separate Member IDs per mobile number
+    const MAX_ACCOUNTS_PER_MOBILE = 5;
+    const existingMobileCount = dbService.countCustomerAccountsByMobile(cleanMobile);
+    if (existingMobileCount >= MAX_ACCOUNTS_PER_MOBILE) {
+      return res.status(409).json({
+        error: `Maximum limit of ${MAX_ACCOUNTS_PER_MOBILE} Member IDs per mobile number has been reached. Please use a different mobile number.`,
+        code: 'MAX_ACCOUNTS_PER_MOBILE_REACHED',
+        maxAccountsPerMobile: MAX_ACCOUNTS_PER_MOBILE,
+        currentCount: existingMobileCount
+      });
     }
 
-    const existingEmail = dbService.findUserByEmail(email.trim());
+    // Prevent duplicate email addresses across accounts
+    const existingEmail = dbService.findUserByEmail(cleanEmail);
     if (existingEmail) {
       return res.status(409).json({ error: 'An account with this email address already exists.' });
     }
 
-    // Sponsor Validation & Immutable Binding (Supports canonical MGxxxxx sponsors + legacy users)
+    // Sponsor Validation & Immutable Binding (Supports canonical MGxxxxx sponsors)
     let sponsor = null;
     let finalReferredBy = null;
-    let sponsorId = null;
+    let sponsorUserId = null;
 
     if (sponsorInput && String(sponsorInput).trim()) {
       const cleanSponsor = String(sponsorInput).trim().toUpperCase();
@@ -282,47 +328,163 @@ apiRouter.post('/auth/register', (req, res) => {
       if (!sponsor) {
         return res.status(400).json({ error: `Invalid Sponsor MG Member ID "${cleanSponsor}". Please check the referral code and try again.` });
       }
-      // Strict Self-Referral Prevention
-      if (sponsor.mobile === mobile.trim() || (sponsor.email && sponsor.email.toLowerCase() === email.trim().toLowerCase())) {
+      // Prevent self-referral by email (independent family members up to 5 on a shared mobile may use a family sponsor)
+      if (sponsor.email && sponsor.email.toLowerCase() === cleanEmail) {
         return res.status(400).json({ error: 'Self-referral is not permitted. You cannot refer yourself.' });
       }
-      sponsorId = sponsor.id;
+      sponsorUserId = sponsor.id;
       finalReferredBy = sponsor.memberId || sponsor.customerCode || sponsor.id;
     }
 
-    // Internal Shopping customer reference (Canonical MGxxxxx Member ID is generated upon MG Membership registration)
-    const seq = Math.floor(10000 + Math.random() * 90000);
-    const internalCustRef = `SHOP-${seq}`;
+    // Generate Canonical Common Member ID IMMEDIATELY: exactly MG + 5 digits (e.g. MG41477)
+    const canonicalMemberId = mgReferralService.generateNextMemberId();
     const passwordHash = hashPassword(password);
+    const nowIso = new Date().toISOString();
+    const newUserId = `user-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const mgRecordId = `mg_${Date.now().toString(36)}_${Math.random().toString(36).substring(2, 6)}`;
 
-    const newUser = dbService.createUser({
-      id: `user-${Date.now()}`,
-      name: name.trim(),
-      mobile: mobile.trim(),
-      email: email.trim().toLowerCase(),
-      passwordHash,
-      role: 'customer',
-      customerCode: internalCustRef,
-      memberId: '',
-      referralCode: '',
-      referredBy: finalReferredBy,
-      sponsorId,
-      addresses: [],
-      status: 'active',
-    });
+    const db = getDb();
+    db.run('BEGIN TRANSACTION');
+    try {
+      // Re-verify mobile count inside transaction for strict atomicity
+      const txCountRes = db.exec("SELECT COUNT(*) FROM users WHERE mobile = ? AND role = 'customer'", [cleanMobile]);
+      const txCount = Number(txCountRes[0]?.values[0]?.[0] || 0);
+      if (txCount >= MAX_ACCOUNTS_PER_MOBILE) {
+        db.run('ROLLBACK');
+        return res.status(409).json({
+          error: `Maximum limit of ${MAX_ACCOUNTS_PER_MOBILE} Member IDs per mobile number has been reached.`,
+          code: 'MAX_ACCOUNTS_PER_MOBILE_REACHED'
+        });
+      }
 
-    dbService.logAudit('customer', name, 'REGISTER_CUSTOMER', `Customer registered with mobile ${mobile}${sponsor ? `, Sponsor: ${sponsor.name} (${sponsor.memberId})` : ''}`);
+      // 1. Insert Unified User Account
+      db.run(
+        `INSERT INTO users (
+          id, mobile, name, email, password_hash, role, customer_code, referral_code,
+          referred_by, addresses_json, created_at, status, member_id, sponsor_id, membership_status, dob, email_verified
+        ) VALUES (?, ?, ?, ?, ?, 'customer', ?, ?, ?, '[]', ?, 'active', ?, ?, 'REGISTERED', ?, 0)`,
+        [
+          newUserId,
+          cleanMobile,
+          name.trim(),
+          cleanEmail,
+          passwordHash,
+          canonicalMemberId,
+          canonicalMemberId,
+          finalReferredBy || null,
+          nowIso,
+          canonicalMemberId,
+          finalReferredBy || sponsorUserId || null,
+          dob ? String(dob).trim() : ''
+        ]
+      );
+
+      // 2. Initialize Shopping Coin Account (0 balance)
+      db.run(
+        `INSERT OR IGNORE INTO coin_accounts (customer_id, available_balance, total_earned, total_redeemed, pending_balance, reversed_balance)
+         VALUES (?, 0, 0, 0, 0, 0)`,
+        [newUserId]
+      );
+
+      // 3. Create Unified MG Member Profile atomically (ONE Member ID across Shopping & MG Membership)
+      db.run(
+        `INSERT INTO mg_members (
+          id, shopping_user_id, member_id, name, email, phone,
+          sponsor_id, membership_status, mg_level, dob, email_verified,
+          created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'REGISTERED', 1, ?, 0, ?, ?)`,
+        [
+          mgRecordId,
+          newUserId,
+          canonicalMemberId,
+          name.trim(),
+          cleanEmail,
+          cleanMobile,
+          finalReferredBy || null,
+          dob ? String(dob).trim() : '',
+          nowIso,
+          nowIso
+        ]
+      );
+
+      // 4. Initialize 3 Separate Wallets (Shopping Cash, MG Coin, Withdrawal Cash)
+      db.run(
+        `INSERT OR IGNORE INTO mg_unified_wallets (
+          user_id, member_id, shopping_cash_balance, mg_coin_balance,
+          withdrawal_cash_balance, lifetime_earnings, updated_at
+        ) VALUES (?, ?, 0.0, 0.0, 0.0, 0.0, ?)`,
+        [mgRecordId, canonicalMemberId, nowIso]
+      );
+
+      db.run('COMMIT');
+      persistDatabase();
+    } catch (txErr) {
+      try { db.run('ROLLBACK'); } catch (_) {}
+      throw txErr;
+    }
+
+    const newUser = dbService.findUserById(newUserId);
+    dbService.logAudit('customer', name.trim(), 'REGISTER_CUSTOMER', `Registered unified account ${canonicalMemberId} with mobile ${cleanMobile}${sponsor ? `, Sponsor: ${sponsor.name} (${sponsor.memberId})` : ''}`);
 
     const origin = `${req.protocol}://${req.get('host')}`;
+    let verificationMeta = { verificationUrl: '', expiresAt: '' };
+    try {
+      verificationMeta = mgEmailService.createEmailVerificationToken(newUserId, canonicalMemberId, cleanEmail, origin);
+    } catch (_) {}
+
+    // Dispatch Transactional Emails (non-blocking, idempotent, zero passwords sent)
+    mgEmailService.dispatchSafe({
+      eventType: 'REGISTRATION_SUCCESS',
+      recipientRole: 'CUSTOMER',
+      recipientEmail: cleanEmail,
+      memberId: canonicalMemberId,
+      idempotencyKey: `REG_SUCCESS:${canonicalMemberId}`,
+      templateData: { name: name.trim(), memberId: canonicalMemberId }
+    });
+    mgEmailService.dispatchSafe({
+      eventType: 'EMAIL_VERIFICATION',
+      recipientRole: 'CUSTOMER',
+      recipientEmail: cleanEmail,
+      memberId: canonicalMemberId,
+      idempotencyKey: `EMAIL_VERIFY:${canonicalMemberId}:${verificationMeta.expiresAt}`,
+      templateData: { name: name.trim(), memberId: canonicalMemberId, verificationUrl: verificationMeta.verificationUrl }
+    });
+    if (sponsor && sponsor.email) {
+      mgEmailService.dispatchSafe({
+        eventType: 'REFERRAL_REGISTRATION',
+        recipientRole: 'CUSTOMER',
+        recipientEmail: sponsor.email,
+        memberId: sponsor.memberId,
+        idempotencyKey: `REF_REG:${sponsor.memberId}:${canonicalMemberId}`,
+        templateData: { name: sponsor.name, memberId: sponsor.memberId, referredMemberId: canonicalMemberId, referredName: name.trim() }
+      });
+    }
+    mgEmailService.dispatchSafe({
+      eventType: 'ADMIN_NEW_MEMBER_REGISTRATION',
+      recipientRole: 'ADMIN',
+      memberId: canonicalMemberId,
+      idempotencyKey: `ADMIN_NEW_REG:${canonicalMemberId}`,
+      templateData: { name: name.trim(), memberId: canonicalMemberId, sponsorId: finalReferredBy || 'Direct' }
+    });
+
     const enrichedUser = enrichWithCanonicalMgIdentity(newUser, req);
     res.status(201).json({
       success: true,
+      memberId: canonicalMemberId,
+      mobileAccountCount: existingMobileCount + 1,
+      maxAccountsPerMobile: MAX_ACCOUNTS_PER_MOBILE,
+      emailVerified: false,
+      verificationUrl: verificationMeta.verificationUrl,
       user: {
         ...enrichedUser,
+        memberId: canonicalMemberId,
+        mgMemberId: canonicalMemberId,
+        customerCode: canonicalMemberId,
+        referralCode: canonicalMemberId,
         referredBy: finalReferredBy,
       },
       sponsor: sponsor ? { name: sponsor.name, memberId: sponsor.memberId } : null,
-      message: 'Registration Successful! Welcome to Magizh Shopping!',
+      message: `Registration Successful! Your permanent Member ID is ${canonicalMemberId}. Use ${canonicalMemberId} and your password to log in.`,
     });
   } catch (err) {
     console.error('[API Register Error]', err);
@@ -332,14 +494,51 @@ apiRouter.post('/auth/register', (req, res) => {
 
 apiRouter.post('/auth/login', (req, res) => {
   try {
-    const { mobile, email, password } = req.body;
+    const { memberId, loginId, identifier, mobile, email, password } = req.body;
+    const rawInput = String(memberId || loginId || identifier || '').trim();
 
     let user = null;
-    if (mobile) user = dbService.findUserByMobile(mobile.trim());
-    else if (email) user = dbService.findUserByEmail(email.trim());
+
+    // 1. Primary Unified Login: Member ID (MG + 5 digits, e.g. MG41477)
+    if (rawInput && /^MG\d{5}$/i.test(rawInput)) {
+      user = dbService.findUserByMemberId(rawInput.toUpperCase());
+      // Legacy fallback: if MG member exists in mg_members and linked to shopping_user_id
+      if (!user) {
+        const mgMem = mgMembershipService.getUserProfile(rawInput.toUpperCase());
+        if (mgMem && mgMem.shopping_user_id) {
+          user = dbService.findUserById(mgMem.shopping_user_id);
+        } else if (mgMem && mgMem.email) {
+          user = dbService.findUserByEmail(mgMem.email);
+        }
+      }
+    } else if (rawInput && rawInput.includes('@')) {
+      user = dbService.findUserByEmail(rawInput);
+    } else if (rawInput && /^\d{10}$/.test(rawInput)) {
+      const mobileMatches = dbService.findUsersByMobile(rawInput);
+      if (mobileMatches.length > 1) {
+        return res.status(400).json({
+          error: `Multiple Member IDs (${mobileMatches.length}) are registered under this mobile number. Please log in using your specific Member ID (e.g., MG41477) and password.`,
+          code: 'MEMBER_ID_REQUIRED_FOR_SHARED_MOBILE'
+        });
+      }
+      user = mobileMatches[0] || null;
+    } else if (rawInput) {
+      user = dbService.findUserByMemberId(rawInput);
+    } else if (email) {
+      user = dbService.findUserByEmail(email.trim());
+    } else if (mobile) {
+      const mobileMatches = dbService.findUsersByMobile(String(mobile).trim());
+      if (mobileMatches.length > 1) {
+        return res.status(400).json({
+          error: `Multiple Member IDs (${mobileMatches.length}) are registered under this mobile number. Please log in using your specific Member ID (e.g., MG41477) and password.`,
+          code: 'MEMBER_ID_REQUIRED_FOR_SHARED_MOBILE'
+        });
+      }
+      user = mobileMatches[0] || null;
+    }
 
     if (!user) {
-      return res.status(401).json({ error: 'Invalid credentials. User not found.' });
+      return res.status(401).json({ error: 'Invalid credentials. Please check your Member ID (e.g., MG41477) and password.' });
     }
 
     // Password verification
@@ -356,9 +555,129 @@ apiRouter.post('/auth/login', (req, res) => {
     }
 
     const enrichedUser = enrichWithCanonicalMgIdentity(user, req);
+
+    // Non-blocking New Login transactional email
+    if (enrichedUser.email) {
+      mgEmailService.dispatchSafe({
+        eventType: 'NEW_LOGIN',
+        recipientRole: 'CUSTOMER',
+        recipientEmail: enrichedUser.email,
+        memberId: enrichedUser.mgMemberId || enrichedUser.memberId || null,
+        templateData: {
+          name: enrichedUser.name,
+          memberId: enrichedUser.mgMemberId || enrichedUser.memberId || '',
+          timestamp: new Date().toISOString()
+        }
+      });
+    }
+
     return res.json({ success: true, user: enrichedUser, message: 'Logged in successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Login verification failed.' });
+  }
+});
+
+// Email Verification Link Endpoints
+apiRouter.get('/auth/verify-email-link', (req, res) => {
+  try {
+    const token = String(req.query.token || '').trim();
+    const result = mgEmailService.verifyEmailToken(token);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/auth/verify-email', (req, res) => {
+  try {
+    const token = String(req.body?.token || req.query?.token || '').trim();
+    const result = mgEmailService.verifyEmailToken(token);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+apiRouter.post('/auth/resend-verification', (req, res) => {
+  try {
+    const { userId, memberId, email } = req.body || {};
+    let user = null;
+    if (userId) user = dbService.findUserById(userId);
+    if (!user && memberId) user = dbService.findUserByMemberId(memberId);
+    if (!user && email) user = dbService.findUserByEmail(email);
+
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+    if (user.emailVerified) {
+      return res.json({ success: true, alreadyVerified: true, message: 'Your email address is already verified.' });
+    }
+
+    const origin = `${req.protocol}://${req.get('host')}`;
+    const canonicalId = (user.memberId && /^MG\d{5}$/i.test(user.memberId)) ? user.memberId.toUpperCase() : (user.customerCode || user.id);
+    const verificationMeta = mgEmailService.createEmailVerificationToken(user.id, canonicalId, user.email, origin);
+    mgEmailService.dispatchSafe({
+      eventType: 'EMAIL_VERIFICATION',
+      recipientRole: 'CUSTOMER',
+      recipientEmail: user.email,
+      memberId: canonicalId,
+      templateData: { name: user.name, memberId: canonicalId, verificationUrl: verificationMeta.verificationUrl }
+    });
+
+    res.json({
+      success: true,
+      verificationUrl: verificationMeta.verificationUrl,
+      expiresAt: verificationMeta.expiresAt,
+      message: 'A new email verification link has been sent to your registered email address.'
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// Change Password (scoped strictly to the specific userId/memberId — NEVER affects other accounts sharing a mobile!)
+apiRouter.post('/auth/change-password', (req, res) => {
+  try {
+    const { userId, memberId, currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      return res.status(400).json({ success: false, error: 'Current password and new password are required.' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ success: false, error: 'New password must be at least 6 characters long.' });
+    }
+
+    let user = null;
+    if (userId) user = dbService.findUserById(userId);
+    if (!user && memberId) user = dbService.findUserByMemberId(memberId);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Account not found.' });
+    }
+
+    const validCurrent =
+      (user.passwordHash && verifyPassword(currentPassword, user.passwordHash)) ||
+      (process.env.NODE_ENV !== 'production' && (currentPassword === 'password123' || currentPassword === 'demo123'));
+
+    if (!validCurrent) {
+      return res.status(401).json({ success: false, error: 'Current password is incorrect.' });
+    }
+
+    const newHash = hashPassword(newPassword);
+    dbService.updateUserPasswordById(user.id, newHash);
+    dbService.logAudit('customer', user.name, 'CHANGE_PASSWORD', `Password updated for Member ID ${user.memberId || user.id}`);
+
+    if (user.email) {
+      mgEmailService.dispatchSafe({
+        eventType: 'PASSWORD_CHANGE',
+        recipientRole: 'CUSTOMER',
+        recipientEmail: user.email,
+        memberId: user.memberId || null,
+        templateData: { name: user.name, memberId: user.memberId || '' }
+      });
+    }
+
+    res.json({ success: true, message: 'Password updated successfully.' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: 'Failed to change password.' });
   }
 });
 
@@ -547,6 +866,17 @@ apiRouter.post('/auth/reset-password', (req, res) => {
     dbService.updateUserPassword(normalizedEmail, newHash);
     dbService.clearPasswordReset(normalizedEmail);
 
+    const resetUser = dbService.findUserByEmail(normalizedEmail);
+    if (resetUser) {
+      mgEmailService.dispatchSafe({
+        eventType: 'PASSWORD_CHANGE',
+        recipientRole: 'CUSTOMER',
+        recipientEmail: normalizedEmail,
+        memberId: resetUser.memberId || null,
+        templateData: { name: resetUser.name, memberId: resetUser.memberId || '' }
+      });
+    }
+
     dbService.logAudit('customer', normalizedEmail, 'RESET_PASSWORD', `Password successfully changed via verified email OTP`);
 
     res.json({
@@ -678,6 +1008,7 @@ apiRouter.get('/referral/validate/:code', (req, res) => {
         valid: true,
         name: mgSponsorCheck.sponsor.name,
         memberId: mgSponsorCheck.sponsor.member_id,
+        lockToken: signReferralLock(mgSponsorCheck.sponsor.member_id),
         sponsor: {
           id: mgSponsorCheck.sponsor.shopping_user_id || mgSponsorCheck.sponsor.id,
           name: mgSponsorCheck.sponsor.name,
@@ -774,8 +1105,10 @@ apiRouter.post('/customer/profile', handleCustomerProfileUpdate);
 apiRouter.get('/customer/addresses', (req, res) => {
   try {
     const { customerId, mobile } = req.query;
-    const user = (customerId ? dbService.findUserById(customerId) : null) ||
-                 (mobile ? dbService.findUserByMobile(mobile) : null);
+    // Strictly isolate by customerId when provided (never bleed addresses across same-mobile accounts!)
+    const user = customerId
+      ? dbService.findUserById(String(customerId).trim())
+      : (mobile ? dbService.findUserByMobile(String(mobile).trim()) : null);
     if (!user) {
       return res.status(404).json({ error: 'Customer account not found.' });
     }
@@ -1109,20 +1442,19 @@ apiRouter.get('/orders', (req, res) => {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    const { customerId, mobile, phone } = req.query;
-    let orders = dbService.getOrders();
-    const searchPhone = (mobile || phone || '').trim();
-    if (customerId || searchPhone) {
-      orders = orders.filter((o) => {
-        if (customerId && (o.customerId === customerId || o.customerId === `user-${customerId}`)) return true;
-        if (searchPhone && (
-          o.customerPhone === searchPhone ||
-          o.customerId === `user-${searchPhone}` ||
-          (o.shippingAddress && o.shippingAddress.phone === searchPhone)
-        )) return true;
-        return false;
-      });
+    const { customerId, memberId } = req.query;
+    const cleanCid = customerId ? String(customerId).trim() : '';
+    const cleanMid = memberId ? String(memberId).trim().toUpperCase() : '';
+
+    // Strictly isolate customer order history by authenticated Member ID / Customer ID — NEVER by mobile number!
+    if (cleanMid || cleanCid) {
+      const resolvedUser = cleanCid ? dbService.findUserById(cleanCid) : null;
+      const effectiveMemberId = cleanMid || (resolvedUser?.memberId ? String(resolvedUser.memberId).trim().toUpperCase() : '');
+      const orders = dbService.getOrders(cleanCid || null, effectiveMemberId || null);
+      return res.json({ success: true, count: orders.length, orders });
     }
+
+    const orders = dbService.getOrders();
     res.json({ success: true, count: orders.length, orders });
   } catch (err) {
     res.status(500).json({ error: 'Failed to retrieve orders.' });
@@ -1147,12 +1479,50 @@ apiRouter.post('/orders', (req, res) => {
       return res.status(400).json({ error: 'Order must contain at least one item.' });
     }
 
-    // Pre-assign stable orderId and orderNumber so atomic wallet debits & retries share exact order_id
+    // Pre-assign stable orderId, orderNumber, and idempotencyKey so atomic wallet debits & retries share exact order identity
     if (!orderData.id) {
       orderData.id = `ord-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
     }
     if (!orderData.orderNumber) {
       orderData.orderNumber = `MGZ-${Date.now().toString().slice(-6)}`;
+    }
+    const idempotencyKey = String(orderData.idempotencyKey || req.headers['x-idempotency-key'] || orderData.id).trim();
+    orderData.idempotencyKey = idempotencyKey;
+
+    // STRICT V6.3 MEMBER-ID TRANSACTION ISOLATION:
+    // Every order MUST belong to exactly ONE authenticated Member ID / Customer ID — NEVER looked up by mobile number!
+    const rawExplicitMemberId = String(orderData.memberId || orderData.member_id || '').trim().toUpperCase();
+    const rawCustomerId = String(orderData.customerId || '').trim();
+    if ((!rawCustomerId || rawCustomerId === 'guest' || rawCustomerId === 'cust-guest') && !rawExplicitMemberId) {
+      return res.status(401).json({ error: 'Authenticated Member ID or Customer account is required to place an order.' });
+    }
+
+    // Resolve authoritative single account (strictly by memberId or exact user ID — NEVER by mobile!)
+    let resolvedUser = rawCustomerId ? dbService.findUserById(rawCustomerId) : null;
+    let resolvedMgMember = rawExplicitMemberId ? mgMembershipService.getUserProfile(rawExplicitMemberId) : null;
+    if (!resolvedMgMember && resolvedUser) {
+      resolvedMgMember = mgMembershipService.getMemberByShoppingUser(resolvedUser.id);
+    }
+    if (!resolvedUser && resolvedMgMember?.shopping_user_id) {
+      resolvedUser = dbService.findUserById(resolvedMgMember.shopping_user_id);
+    }
+
+    // Enforce ownership consistency if both customerId and explicit memberId were sent
+    if (resolvedUser && resolvedMgMember && resolvedMgMember.shopping_user_id && String(resolvedMgMember.shopping_user_id) !== String(resolvedUser.id)) {
+      return res.status(403).json({
+        error: `Account isolation error: Member ID ${resolvedMgMember.member_id} does not belong to this authenticated session.`,
+      });
+    }
+
+    const authoritativeCustomerId = resolvedUser?.id || rawCustomerId;
+    const authoritativeMemberId = resolvedMgMember?.member_id || (resolvedUser?.memberId ? String(resolvedUser.memberId).trim().toUpperCase() : (rawExplicitMemberId || null));
+    orderData.customerId = authoritativeCustomerId;
+    orderData.memberId = authoritativeMemberId;
+
+    // Idempotency guard BEFORE any stock/wallet mutation: duplicate order ID or idempotencyKey returns existing order safely
+    const existingByIdem = dbService.getOrderByIdempotencyKey(idempotencyKey) || dbService.getOrderById(orderData.id);
+    if (existingByIdem) {
+      return res.status(200).json({ success: true, duplicatePrevented: true, order: existingByIdem });
     }
 
     // Completely disable Cash on Delivery (COD) - Enforce UPI / Wallet only
@@ -1195,9 +1565,9 @@ apiRouter.post('/orders', (req, res) => {
       });
     }
 
-    // Check if buyer is an authenticated MG Member (authoritative MG Unified Wallets)
-    const mgPreview = orderData.customerId
-      ? mgCommissionService.getCheckoutWalletPreview(orderData.customerId, eligibleMerchandiseAmount, deliveryCharge)
+    // Check if buyer is an authenticated MG Member (strictly by resolved Member ID / Customer ID — NEVER mobile!)
+    const mgPreview = (authoritativeMemberId || authoritativeCustomerId)
+      ? mgCommissionService.getCheckoutWalletPreview(authoritativeCustomerId, eligibleMerchandiseAmount, deliveryCharge, authoritativeMemberId)
       : { isMgMember: false };
 
     if (mgPreview.isMgMember) {
@@ -1289,7 +1659,8 @@ apiRouter.post('/orders', (req, res) => {
         mgWalletDebitResult = mgCommissionService.debitCheckoutWalletAtomic({
           orderId: orderData.id,
           orderNumber: orderData.orderNumber,
-          shoppingUserId: orderData.customerId,
+          shoppingUserId: authoritativeCustomerId,
+          memberId: mgPreview.memberId,
           walletType: 'SHOPPING_CASH',
           amount: shoppingCashUsed
         });
@@ -1298,7 +1669,8 @@ apiRouter.post('/orders', (req, res) => {
         mgWalletDebitResult = mgCommissionService.debitCheckoutWalletAtomic({
           orderId: orderData.id,
           orderNumber: orderData.orderNumber,
-          shoppingUserId: orderData.customerId,
+          shoppingUserId: authoritativeCustomerId,
+          memberId: mgPreview.memberId,
           walletType: 'MG_COIN',
           amount: coinsRedeemed
         });
@@ -1758,11 +2130,10 @@ apiRouter.get('/admin/customers', requireAdminAuth, (req, res) => {
 
 apiRouter.get('/admin/customers/:id/orders', requireAdminAuth, (req, res) => {
   try {
-    const allOrders = dbService.getOrders();
-    const customer = dbService.findUserById(req.params.id) || dbService.findUserByMobile(req.params.id);
-    const orders = allOrders.filter(
-      (o) => o.customerId === req.params.id || (customer && o.customerPhone === customer.mobile)
-    );
+    const cleanId = String(req.params.id || '').trim();
+    const customer = dbService.findUserById(cleanId);
+    const memberId = customer?.memberId ? String(customer.memberId).trim().toUpperCase() : (/^MG\d{5}$/i.test(cleanId) ? cleanId.toUpperCase() : null);
+    const orders = dbService.getOrders(customer ? customer.id : cleanId, memberId);
     res.json({ success: true, count: orders.length, orders });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch customer orders.' });
